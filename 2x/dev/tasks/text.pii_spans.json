@@ -1,0 +1,866 @@
+{
+  "task": "text.pii_spans",
+  "version": "1",
+  "kind": "transform",
+  "description": "Find the spans of a text that identify a person: `TextSpans` labeled by category, each with a score.",
+  "limits": [
+    "A language model finds most but not all identifiers; review before releasing data.",
+    "On 1,690 public texts (pieces of 38 meetings and made-up documents), Gemma 4 marked 88 to 93 % of the names, Clairic 79 to 82 %, and Clairic Flash 50 to 81 %; of the other details, such as dates and places, 20 to 48, 20 to 37, and 12 to 30 %. Of what they marked in the meetings, 31 to 38, 5 to 6, and 23 to 26 % was no labeled detail. Marking every capitalized word and number finds 97 to 100 % of the names in written text, with 82 to 97 % marked wrongly, and none in lower case.",
+    "The packaged guidance is written for English and for the speech tasks it names.",
+    "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
+    "The clairic backends need about 71 GB (`clairic`) or 28 GB (`clairic-flash`) of GPU memory, and `nvcc` of a CUDA 13 toolkit named by `CUDA_HOME`; they were run on an H100.",
+    "Only text written the same way is marked again: \"MARIA\" is not marked where only \"Maria\" is found. Names that are not English are untested, and text that holds instructions to the model can change what it finds.",
+    "The clairic backends take up to 32 values of a category from a text, repeats included; more than 32 names, or other values of one category, fail it. Raise the limit with `backend_params={\"clairic\": {\"max_items\": 100}}` (`\"clairic-flash\"` for the other). Every query holds the whole text, so time and memory grow with its length and with `max_items`; long texts are not measured.",
+    "The `gliner` backend finds no organizations or health conditions, and it is not asked for ages, so an age over 89 is not found as one. A span of more than 12 words and punctuation marks, such as a long web address, is not found. It reads a long text in overlapping windows of the model's own length.",
+    "`gliner` refuses a `profile` with a category outside the packaged one's, or with none that it finds. It takes no guidance from it.",
+    "The accuracy of the `gliner` backend is not evaluated.",
+    "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one character. To cut your own text by them, first use `unicodedata.normalize(\"NFC\", text)`.",
+    "On cuda, `clairic`, `clairic-flash` and `gliner` may not be reproducible: another run may answer the same input differently, by how much is not known.",
+    "The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an overlapping span of another category, which names both; `ORGANIZATION_not_looked_for`, 1 when the backend finds no organizations; `CONDITION_not_looked_for`, 1 when the backend finds no health conditions."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.pii_spans'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d",
+        "Cloudflare/clairic@2c161be5cc71bacd6605b99a8c07547e58cfa434",
+        "Cloudflare/clairic-flash@36ad68b999560f56b57ef16a22180f8cb83c6d77",
+        "nvidia/gliner-PII@bd23e8ef4425fd04e34c5204ab49ffaa706eae79"
+      ],
+      "default": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "vllm",
+        "transformers",
+        "clairic",
+        "clairic-flash",
+        "gliner"
+      ],
+      "stacks": [
+        "gliner",
+        "transformers",
+        "vllm"
+      ]
+    },
+    "example": {
+      "task": "text.pii_spans",
+      "inputs": {
+        "text": "<text>"
+      },
+      "params": {},
+      "model": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.pii_spans inputs",
+    "type": "object",
+    "properties": {
+      "text": {
+        "title": "Text",
+        "description": "The text to search, such as the text of a transcript. Give the text itself as a string (not a path), or a PlainText.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "the text itself"
+          },
+          {
+            "$ref": "#/$defs/PlainText"
+          }
+        ]
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "PlainText": {
+        "additionalProperties": false,
+        "description": "Text held in canonical form (`canonical_text`), identified by its content.\n\n`identity` is `\"content:\" + value_digest(IDENTITY_TYPE, {\"content\": content})`, derived by validation:\nomitted, it is filled in; supplied, it must equal the derived one.",
+        "properties": {
+          "format": {
+            "default": "text@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "identity"
+        ],
+        "title": "PlainText",
+        "type": "object",
+        "x-senselab-format": "text@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+      "Category": {
+        "additionalProperties": false,
+        "description": "One category a span can carry, and what it covers.",
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "pattern": "^[A-Z][A-Z_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "Category",
+        "type": "object"
+      },
+      "Family": {
+        "additionalProperties": false,
+        "description": "Guidance for the task families it names; a family matches a name it equals or starts with, then a hyphen.",
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Names",
+            "type": "array"
+          },
+          "guidance": {
+            "minLength": 1,
+            "title": "Guidance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "names",
+          "guidance"
+        ],
+        "title": "Family",
+        "type": "object"
+      },
+      "PiiProfile": {
+        "additionalProperties": false,
+        "description": "The slice: `instruction`, the `categories` a span may carry and the `families` with guidance.",
+        "properties": {
+          "instruction": {
+            "minLength": 1,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/$defs/Category"
+            },
+            "minItems": 1,
+            "title": "Categories",
+            "type": "array"
+          },
+          "families": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/Family"
+            },
+            "title": "Families",
+            "type": "array"
+          }
+        },
+        "required": [
+          "instruction",
+          "categories"
+        ],
+        "title": "PiiProfile",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "Params of `text.pii_spans`: the `profile` slice the prompt is built from, the `family` selecting guidance.",
+    "properties": {
+      "profile": {
+        "$ref": "#/$defs/PiiProfile",
+        "description": "The slice the prompt is built from: an `instruction`, the `categories` a span may carry (each a `name` in capitals and a `description`) and optional `families` of guidance (none if left out). It is given whole; omitted, the packaged one.",
+        "examples": [
+          {
+            "categories": [
+              {
+                "description": "A person's name.",
+                "name": "PERSON"
+              },
+              {
+                "description": "An email address.",
+                "name": "EMAIL"
+              }
+            ],
+            "instruction": "Mark every span of personally identifying information in the text."
+          }
+        ],
+        "given_whole": true,
+        "default": {
+          "instruction": "Mark every span of the text that identifies a person, the speaker or anyone named, under the HIPAA Safe Harbor standard: names; places smaller than a state; dates and ages over 89; telephone and fax numbers; email addresses; web addresses; IP addresses; account, record, licence, vehicle and device numbers; and anything else that, with the rest of the text, could single a person out, such as a rare role, a family detail or a rare condition. A state or a country alone, a year alone and an age of 89 or under identify nobody. Quote each span exactly as it appears in the text, once per distinct string, as short as it can be while holding the identifying words.",
+          "categories": [
+            {
+              "name": "PERSON",
+              "description": "A name of a person, the speaker or anyone else."
+            },
+            {
+              "name": "LOCATION",
+              "description": "A place smaller than a state: address, city, county, ZIP code."
+            },
+            {
+              "name": "DATE_TIME",
+              "description": "A date element related to a person, or an age over 89."
+            },
+            {
+              "name": "CONTACT",
+              "description": "A telephone or fax number, an email address, a web address or an IP address."
+            },
+            {
+              "name": "ID",
+              "description": "An account, record, licence, vehicle, device or other identifying number."
+            },
+            {
+              "name": "ORGANIZATION",
+              "description": "A named employer, school or institution that could single a person out."
+            },
+            {
+              "name": "CONDITION",
+              "description": "A health condition rare enough to single a person out."
+            },
+            {
+              "name": "OTHER",
+              "description": "Any other unique identifying characteristic or code."
+            }
+          ],
+          "families": [
+            {
+              "names": [
+                "productive-vocabulary"
+              ],
+              "guidance": "The speaker is given a target word and says what it means. The target word, its inflections and everything that explains its meaning are the task's own content and identify nobody: do not mark them. An anecdote of the speaker's own inside the answer is marked as it would be anywhere."
+            },
+            {
+              "names": [
+                "picture-description"
+              ],
+              "guidance": "The speaker describes a picture. People, animals and objects in the picture, and any name given to a figure in it, are the task's own content: do not mark them. What the speaker says about their own life is marked as usual."
+            },
+            {
+              "names": [
+                "cinderella-story",
+                "story-recall"
+              ],
+              "guidance": "The speaker retells a story they were given. The story's characters, places, ages, dates and events are the task's own content, told exactly or not: do not mark them. What the speaker adds about their own life is marked as usual."
+            },
+            {
+              "names": [
+                "rainbow-passage",
+                "caterpillar-passage",
+                "harvard-sentences",
+                "cape-v-sentences"
+              ],
+              "guidance": "The speaker reads a given text aloud. Every word of that text, said correctly or not, is the task's own content: do not mark it. Only what the speaker adds of their own is marked."
+            },
+            {
+              "names": [
+                "open-response-questions"
+              ],
+              "guidance": "The speaker answers an open question about their own life. The question's own words are the task's content; the answer is about the speaker and is marked as usual, places, people and dates included."
+            }
+          ]
+        }
+      },
+      "family": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The task family selecting guidance from the profile.",
+        "title": "Family"
+      }
+    },
+    "title": "PiiSpansParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "vllm": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    },
+    "transformers": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    },
+    "clairic": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `clairic` and `clairic-flash`.",
+      "properties": {
+        "max_items": {
+          "description": "The most values of one category asked of a text, repeats included. A text with as many fails; raise it then. Each category costs one query more than this, each holding the whole text.",
+          "examples": [
+            100
+          ],
+          "minimum": 1,
+          "title": "Max Items",
+          "type": "integer",
+          "default": 32
+        }
+      },
+      "title": "ClairicParams",
+      "type": "object"
+    },
+    "clairic-flash": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `clairic` and `clairic-flash`.",
+      "properties": {
+        "max_items": {
+          "description": "The most values of one category asked of a text, repeats included. A text with as many fails; raise it then. Each category costs one query more than this, each holding the whole text.",
+          "examples": [
+            100
+          ],
+          "minimum": 1,
+          "title": "Max Items",
+          "type": "integer",
+          "default": 32
+        }
+      },
+      "title": "ClairicParams",
+      "type": "object"
+    },
+    "gliner": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.pii_spans outputs",
+    "type": "object",
+    "properties": {
+      "spans": {
+        "title": "TextSpans",
+        "$ref": "#/$defs/TextSpans",
+        "description": "The stretches of a text that identify a person (names, places, dates, contact details, ID numbers, organizations, rare conditions), each with its category and a score. Units: Character offsets into the text; categories such as PERSON or LOCATION. Resolution: Character-exact."
+      }
+    },
+    "required": [
+      "spans"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TextSpans": {
+        "additionalProperties": false,
+        "description": "Columnar labelled character spans `[start[i], end[i])` over the text whose content identity is `text`.\n\nOffsets count code points of the text's canonical content, of `length` code points, with\n`0 <= start <= end <= length`; `score` is an optional finite score per span. No spans is a valid answer: none\nwas found, or the text had nothing to read.",
+        "properties": {
+          "format": {
+            "default": "text-spans@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "text": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Text",
+            "type": "string"
+          },
+          "length": {
+            "description": "Length of the text in code points.",
+            "minimum": 0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "start": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "end": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "score": {
+            "anyOf": [
+              {
+                "description": "1-D array. One finite score per span.",
+                "items": {
+                  "type": "number"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          }
+        },
+        "required": [
+          "text",
+          "length",
+          "start",
+          "end",
+          "label"
+        ],
+        "title": "TextSpans",
+        "type": "object",
+        "x-senselab-format": "text-spans@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "vllm",
+      "version": "3",
+      "stack": "vllm",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 AND BSD-2-Clause) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause) AND (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause AND ISC) AND (CC0-1.0 OR Apache-2.0) AND (ISC) AND (LGPL-2.1-only) AND (LicenseRef-NVIDIA-Proprietary) AND (LicenseRef-NVIDIA-Software-License-Agreement) AND (LicenseRef-repoze-bsd-derived) AND (MIT) AND (MIT OR Apache-2.0) AND (MIT-0) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Unlicense)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_spans/vllm: 186 packages",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "transformers",
+      "version": "3",
+      "stack": "transformers",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (ISC) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_spans/transformers: 43 packages",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "clairic",
+      "version": "2",
+      "stack": "transformers",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause AND Apache-2.0) AND (ISC) AND (LicenseRef-NVIDIA-Proprietary) AND (LicenseRef-NVIDIA-Software-License-Agreement) AND (MIT) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_spans/clairic: 79 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "clairic-flash",
+      "version": "2",
+      "stack": "transformers",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause AND Apache-2.0) AND (ISC) AND (LicenseRef-NVIDIA-Proprietary) AND (LicenseRef-NVIDIA-Software-License-Agreement) AND (MIT) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_spans/clairic-flash: 79 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "gliner",
+      "version": "1",
+      "stack": "gliner",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (ISC) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_spans/gliner: 36 packages",
+        "verified": {
+          "date": "2027-01-01",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.PiiSpans",
+    "function": "text.pii_spans"
+  },
+  "stacks": [
+    "gliner",
+    "transformers",
+    "vllm"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "google/gemma-4-31B-it-qat-w4a16-ct",
+      "name": "Gemma4_31B",
+      "gives": {
+        "text.pii_spans": "names, places, dates, and the other categories asked for, found by a general language model (31B)",
+        "text.dialogue_acts": "the act of each turn, chosen by a general language model (31B)",
+        "text.judge_masking": "a list of what a masking left, by a general language model (31B)"
+      },
+      "revision": "52f3f65bc7a02d555763bc923bd1d9094898219d",
+      "tasks": [
+        "text.pii_spans",
+        "text.dialogue_acts",
+        "text.judge_masking"
+      ],
+      "default_for": [
+        "text.pii_spans",
+        "text.judge_masking"
+      ],
+      "backends": [
+        "transformers",
+        "vllm"
+      ],
+      "stacks": [
+        "transformers",
+        "vllm"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "google/gemma-4-31B-it-qat-w4a16-ct README.md at 52f3f65bc7a02d555763bc923bd1d9094898219d",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "Cloudflare/clairic",
+      "name": "Clairic",
+      "gives": {
+        "text.pii_spans": "values found in the text for each category asked for (27B)"
+      },
+      "revision": "2c161be5cc71bacd6605b99a8c07547e58cfa434",
+      "tasks": [
+        "text.pii_spans"
+      ],
+      "default_for": [],
+      "backends": [
+        "clairic"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Cloudflare/clairic README.md at 2c161be5cc71bacd6605b99a8c07547e58cfa434",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "Cloudflare/clairic-flash",
+      "name": "ClairicFlash",
+      "gives": {
+        "text.pii_spans": "as Clairic, in less memory (9B)"
+      },
+      "revision": "36ad68b999560f56b57ef16a22180f8cb83c6d77",
+      "tasks": [
+        "text.pii_spans"
+      ],
+      "default_for": [],
+      "backends": [
+        "clairic-flash"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Cloudflare/clairic-flash README.md at 36ad68b999560f56b57ef16a22180f8cb83c6d77",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "nvidia/gliner-PII",
+      "name": "GLiNERPII",
+      "gives": {
+        "text.pii_spans": "names, places, dates, contact details, and identifying numbers marked by a small PII model (0.6B)"
+      },
+      "revision": "bd23e8ef4425fd04e34c5204ab49ffaa706eae79",
+      "tasks": [
+        "text.pii_spans"
+      ],
+      "default_for": [],
+      "backends": [
+        "gliner"
+      ],
+      "stacks": [
+        "gliner"
+      ],
+      "license": {
+        "expression": "LicenseRef-NVIDIA-Open-Model-License",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "nvidia/gliner-PII README.md at bd23e8ef4425fd04e34c5204ab49ffaa706eae79 (license_name nvidia-open-model-license), and the NVIDIA Open Model License Agreement of 2025-10-24 at https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/",
+        "verified": {
+          "date": "2027-01-01",
+          "how": "manual"
+        }
+      },
+      "unclear": null
+    }
+  ],
+  "default_model": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. This one is an exception: it needs an NVIDIA GPU. Why this one: Its license is Apache-2.0 and it needs no sign-up; no other model here runs without an NVIDIA GPU. No more accurate model is recorded here."
+}

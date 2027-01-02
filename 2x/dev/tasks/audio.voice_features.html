@@ -1,0 +1,7781 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, harmonics-to-noise ratio, formants, spectral shape, cepstral peak prominence (CPP), and speech rate; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced segment rates and lengths.">
+      
+      
+      
+        <link rel="canonical" href="https://sensein.group/senselab/2x/dev/tasks/audio.voice_features.html">
+      
+      
+      
+      
+        <link rel="prev" href="../questions/how-the-voice-sounds/index.html">
+      
+      
+        <link rel="next" href="./signal.envelope.html">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/logo.svg">
+      <meta name="generator" content="zensical-0.1.8">
+    
+    
+      
+        <title>audio.voice_features - senselab 2.x (draft)</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.537d608f.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../assets/senselab.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  
+    <link rel="alternate" type="text/markdown" href="audio.voice_features.md">
+  
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+        <aside class="md-banner">
+          <div class="md-banner__inner md-grid md-typeset">
+            
+            
+  <strong>Draft of senselab 2.x: no release yet.</strong>
+  Pages and tools can still change. For the released version, see the
+  <a href="https://sensein.group/senselab/">docs of senselab 1.x</a>.
+
+          </div>
+          
+        </aside>
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="senselab 2.x (draft)" class="md-header__button md-logo" aria-label="senselab 2.x (draft)" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="senselab 2.x (draft)">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            senselab 2.x (draft)
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              audio.voice_features
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Follow the system"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Follow the system" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../index.html" class="md-tabs__link">
+          
+  
+  Start
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../tasks.html" class="md-tabs__link">
+          
+  
+  Tasks
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../pipelines.html" class="md-tabs__link">
+        
+  
+  Pipelines
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../comparisons.html" class="md-tabs__link">
+          
+  
+  Comparisons
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../dev/index.html" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="senselab 2.x (draft)" class="md-nav__button md-logo" aria-label="senselab 2.x (draft)" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="senselab 2.x (draft)">
+
+    </a>
+    senselab 2.x (draft)
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Start
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_1">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Start
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quick start
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../network.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What senselab sends and downloads
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sharing_errors.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Asking for help without sending your data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../from_1x.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Coming from senselab 1.x
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tasks
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Tasks
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  All tasks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/who-is-speaking-and-when/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Who is speaking, and when?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Who is speaking, and when?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.diarize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.diarize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.speaker_enrollment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_enrollment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.speaker_similarity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_similarity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.embedding_mean.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embedding_mean
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.embedding_centre.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embedding_centre
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.separate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.separate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.speaker_roles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_roles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.backchannels.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.backchannels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.turn_taking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.turn_taking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.turn_taking_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.turn_taking_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.active_speaker.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.active_speaker
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.turns.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.turns
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.group_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.group_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.reduce.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.reduce
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.select_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.select_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./labels.floor_transfers.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.floor_transfers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./labels.overlaps.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.overlaps
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/what-was-said/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What was said, and when?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What was said, and when?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.speech_to_text.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speech_to_text
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.align.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.align
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.word_consensus.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.word_consensus
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.dialogue_acts.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.dialogue_acts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.turn_markers.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.turn_markers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.syntax.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.syntax
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.asr_agreement.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.asr_agreement
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.expected_words.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.expected_words
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/how-the-voice-sounds/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How does the voice sound: pitch, loudness, voice quality, breathiness?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_2_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How does the voice sound: pitch, loudness, voice quality, breathiness?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.voice_features
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="audio.voice_features.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.voice_features
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-get" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What you get
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What you get">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#features-intervals" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>features</code> (Intervals)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tracks-recording" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>tracks</code> (Recording)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nuclei-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>nuclei</code> (Events)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#period_marks-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>period_marks</code> (Events)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#example" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Example
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits-and-accuracy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Limits and accuracy
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-is-computed" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How it is computed
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#settings-and-programming-details" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Settings and programming details
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Settings and programming details">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Inputs
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Settings
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#settings-of-one-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Settings of one backend
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#versions-and-licenses-of-the-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Versions and licenses of the code
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#machine-readable" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Machine-readable
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.envelope.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.envelope
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.spectrum.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spectrum
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.spectrogram.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spectrogram
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.mel_filter_bank.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mel_filter_bank
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.track_movement.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.track_movement
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.synchrony.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.synchrony
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.loudness.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.loudness
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./labels.entrainment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.entrainment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/speech-rate-and-pauses/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How is the speech produced: rate, pauses, articulation?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How is the speech produced: rate, pauses, articulation?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.speech_probability.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speech_probability
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.disfluencies.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.disfluencies
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/recording-quality/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How good is the recording?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How good is the recording?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.enhance.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.enhance
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.scene_quality.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.scene_quality
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.frame_metrics.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.frame_metrics
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.above_background.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.above_background
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.background_level.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.background_level
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.qc.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.qc
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./labels.check_rules.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.check_rules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/emotion-and-affect/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What emotion or affect is expressed?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What emotion or affect is expressed?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.classify.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.classify
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.vocal_affect.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.vocal_affect
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.face_landmarks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_landmarks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.facial_affect.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.facial_affect
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.classify.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.classify
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.valence.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.valence
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./labels.membership.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.membership
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/events-in-video/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What is in the video, and when do events happen?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_8" id="__nav_2_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_8_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What is in the video, and when do events happen?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.standardize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.standardize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.localize_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.localize_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.sample_frames.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.sample_frames
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.describe_scene.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.describe_scene
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.gaze.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.gaze
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.track.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.track
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.kinematics.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.kinematics
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.match_boxes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.match_boxes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.track_people.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.track_people
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.face_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.face_boxes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_boxes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.body_pose.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.body_pose
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./multimodal.demux.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  multimodal.demux
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.merge_windows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.merge_windows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_9" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/private-information/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What private information is present, and how is it removed?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_9" id="__nav_2_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_9_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_9">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What private information is present, and how is it removed?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.redact.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.redact
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.mask_spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.mask_spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.unwritten_speech.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.unwritten_speech
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.pii_spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.pii_spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.decide.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.decide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.judge_masking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.judge_masking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./text.pii_patterns.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.pii_patterns
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_10" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/preparing-recordings/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How do I prepare, cut and combine recordings for analysis?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_10" id="__nav_2_10_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_10_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_10">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How do I prepare, cut and combine recordings for analysis?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.augment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.augment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.reverberate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.reverberate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./audio.normalize_loudness.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.normalize_loudness
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./video.tiles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.tiles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.resample.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.resample
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.pad.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.pad
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.concatenate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.concatenate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.stack.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.stack
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.mix.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mix
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.channels.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.channels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.mask_by_label.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mask_by_label
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.filter.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.filter
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.rescale.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.rescale
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.crop.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.crop
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.place.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.place
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.windows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.windows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.segment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.segment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.select_rows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.select_rows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.not_requested.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.not_requested
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.summarize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.summarize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.changes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.changes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.synchronize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.synchronize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.impute.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.impute
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.regularize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.regularize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.detect_peaks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.detect_peaks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./signal.event_rhythm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.event_rhythm
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_11" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../questions/evaluating-models/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How well does a model do on my data?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_11" id="__nav_2_11_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_11_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_11">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How well does a model do on my data?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.wer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.mer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.mer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.wil.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wil
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.wip.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wip
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.cer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.der.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.der
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.eer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.eer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.span_f1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.span_f1
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.interval_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.interval_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.event_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.event_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.box_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.box_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.pose_similarity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.pose_similarity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.tracking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.tracking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.resample_error.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.resample_error
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.cca.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cca
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./metrics.cka.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cka
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Comparisons
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../comparisons.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runs_on.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runs on
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../dev/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/datasets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/evaluation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Evaluation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/executors.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Executors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/librispeech_example.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Librispeech example
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/models.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Models
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/plans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Plans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/profiles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Profiles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/runs.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runs
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference/status.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Status
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Python modules
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5_10">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Python modules
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  senselab
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/evaluation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/evaluation/conditions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.conditions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/evaluation/delong.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.delong
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/evaluation/holm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.holm
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/draft.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/draft/clips.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.clips
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/draft/mask_all.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.mask_all
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/draft/masked_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.masked_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/draft/speech_pii.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.speech_pii
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/draft/voice_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.voice_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/localize_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.localize_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/speech_pii.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.speech_pii
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/sweep_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.sweep_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/pipelines/voice_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.voice_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/senselab/reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-get" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What you get
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What you get">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#features-intervals" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>features</code> (Intervals)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tracks-recording" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>tracks</code> (Recording)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nuclei-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>nuclei</code> (Events)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#period_marks-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>period_marks</code> (Events)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#example" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Example
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits-and-accuracy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Limits and accuracy
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-is-computed" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How it is computed
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#settings-and-programming-details" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Settings and programming details
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Settings and programming details">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Inputs
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Settings
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#settings-of-one-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Settings of one backend
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#versions-and-licenses-of-the-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Versions and licenses of the code
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#machine-readable" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Machine-readable
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+      
+        
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../tasks.html" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Tasks
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../questions/how-the-voice-sounds/index.html" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    How does the voice sound: pitch, loudness, voice quality, breathiness?
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+  
+                  
+
+
+<h1 id="audiovoice_features"><code>audio.voice_features</code><a class="headerlink" href="#audiovoice_features" title="Link to this section">&para;</a></h1>
+<p>Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, harmonics-to-noise ratio, formants, spectral shape, cepstral peak prominence (CPP), and speech rate; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced segment rates and lengths.</p>
+<p><strong>Helps answer:</strong> <a href="../questions/how-the-voice-sounds/index.html">How does the voice sound: pitch, loudness, voice quality, breathiness?</a>, <a href="../questions/speech-rate-and-pauses/index.html">How is the speech produced: rate, pauses, articulation?</a></p>
+<p><strong>Used for:</strong> Describing voice and its change over time in speech and voice research: pitch level and variability, voice quality (jitter, shimmer, HNR, spectral tilt for breathiness) and vowel formants, cepstral peak prominence, and an estimated speech rate.</p>
+<div class="glance">
+<ul>
+<li><strong>Runs on:</strong> CPU</li>
+<li><strong>Default model:</strong> none to choose; a backend loads its own, listed below</li>
+<li><strong>Refused until you allow it:</strong> <code>opensmile</code> (<a href="../concepts.html#licenses">why and how</a>)</li>
+<li><strong>Tried on:</strong> <a href="../runs_on.html#runs-audio-voice-features">recordings of many kinds</a></li>
+</ul>
+</div>
+<h2 id="what-you-get">What you get<a class="headerlink" href="#what-you-get" title="Link to this section">&para;</a></h2>
+<h3 id="features-intervals"><code>features</code> (Intervals)<a class="headerlink" href="#features-intervals" title="Link to this section">&para;</a></h3>
+<p>Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, harmonics-to-noise ratio, formants, spectral shape, cepstral peak prominence (CPP), and speech rate; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced segment rates and lengths.</p>
+<ul>
+<li><strong>Units:</strong> Per column; the feature table below lists each.</li>
+<li><strong>Time resolution:</strong> One row for the recording.</li>
+<li><strong>Stored as:</strong> <code>start_ns</code> (ns), <code>end_ns</code> (ns), <code>time_step_ns</code> (ns)</li>
+</ul>
+<details>
+<summary>51 columns from the <code>praat</code> backend, with their units</summary>
+<table role="table">
+<thead>
+<tr role="row">
+<th>Column</th>
+<th>Unit</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Column" role="cell"><code>duration</code></td>
+<td data-label="Unit" role="cell">s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>pitch_floor</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>pitch_ceiling</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>pitch_frames</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>pitch_frames_outside_range</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>pitch_range_fell_back</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>pitch_range_from_fcpe</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_f0_hertz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_f0_hertz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_intensity_db</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_intensity_db</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>range_ratio_intensity</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_hnr_db</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_hnr_db</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>hnr_frames_left_out</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectral_slope</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectral_tilt</code></td>
+<td data-label="Unit" role="cell">dB/Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_f1_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_f1_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_b1_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_b1_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_f2_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_f2_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_b2_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_b2_loc</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectral_gravity</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectral_std_dev</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectral_skewness</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectral_kurtosis</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>local_jitter</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>localabsolute_jitter</code></td>
+<td data-label="Unit" role="cell">s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>rap_jitter</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>ppq5_jitter</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>ddp_jitter</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>jitter_periods_left_out</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>local_shimmer</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>localDB_shimmer</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>apq3_shimmer</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>apq5_shimmer</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>apq11_shimmer</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>dda_shimmer</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>shimmer_periods_left_out</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>time_without_periods</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_cpp</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>std_dev_cpp</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>cpp_frames</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>speaking_rate</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>articulation_rate</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>phonation_ratio</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>pause_rate</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mean_pause_dur</code></td>
+<td data-label="Unit" role="cell">s</td>
+</tr>
+</tbody>
+</table>
+</details>
+<details>
+<summary>88 columns from the <code>opensmile</code> backend, with their units</summary>
+<table role="table">
+<thead>
+<tr role="row">
+<th>Column</th>
+<th>Unit</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">semitone</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_percentile20.0</code></td>
+<td data-label="Unit" role="cell">semitone</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_percentile50.0</code></td>
+<td data-label="Unit" role="cell">semitone</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_percentile80.0</code></td>
+<td data-label="Unit" role="cell">semitone</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_pctlrange0-2</code></td>
+<td data-label="Unit" role="cell">semitone</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_meanRisingSlope</code></td>
+<td data-label="Unit" role="cell">semitone/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_stddevRisingSlope</code></td>
+<td data-label="Unit" role="cell">semitone/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_meanFallingSlope</code></td>
+<td data-label="Unit" role="cell">semitone/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F0semitoneFrom27.5Hz_sma3nz_stddevFallingSlope</code></td>
+<td data-label="Unit" role="cell">semitone/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_percentile20.0</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_percentile50.0</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_percentile80.0</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_pctlrange0-2</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_meanRisingSlope</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_stddevRisingSlope</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_meanFallingSlope</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudness_sma3_stddevFallingSlope</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectralFlux_sma3_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectralFlux_sma3_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc1_sma3_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc1_sma3_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc2_sma3_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc2_sma3_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc3_sma3_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc3_sma3_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc4_sma3_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc4_sma3_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>jitterLocal_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>jitterLocal_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>shimmerLocaldB_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>shimmerLocaldB_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>HNRdBACF_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>HNRdBACF_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>logRelF0-H1-H2_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>logRelF0-H1-H2_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>logRelF0-H1-A3_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>logRelF0-H1-A3_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F1frequency_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F1frequency_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F1bandwidth_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F1bandwidth_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F1amplitudeLogRelF0_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F1amplitudeLogRelF0_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F2frequency_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F2frequency_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F2bandwidth_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F2bandwidth_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F2amplitudeLogRelF0_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F2amplitudeLogRelF0_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F3frequency_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F3frequency_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F3bandwidth_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F3bandwidth_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F3amplitudeLogRelF0_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>F3amplitudeLogRelF0_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>alphaRatioV_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>alphaRatioV_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>hammarbergIndexV_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>hammarbergIndexV_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>slopeV0-500_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB/Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>slopeV0-500_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>slopeV500-1500_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB/Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>slopeV500-1500_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectralFluxV_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectralFluxV_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc1V_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc1V_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc2V_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc2V_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc3V_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc3V_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc4V_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>mfcc4V_sma3nz_stddevNorm</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>alphaRatioUV_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>hammarbergIndexUV_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>slopeUV0-500_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB/Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>slopeUV500-1500_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">dB/Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>spectralFluxUV_sma3nz_amean</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>loudnessPeaksPerSec</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>VoicedSegmentsPerSec</code></td>
+<td data-label="Unit" role="cell">1/s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>MeanVoicedSegmentLengthSec</code></td>
+<td data-label="Unit" role="cell">s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>StddevVoicedSegmentLengthSec</code></td>
+<td data-label="Unit" role="cell">s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>MeanUnvoicedSegmentLength</code></td>
+<td data-label="Unit" role="cell">s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>StddevUnvoicedSegmentLength</code></td>
+<td data-label="Unit" role="cell">s</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>equivalentSoundLevel_dBp</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+</tbody>
+</table>
+</details>
+<h3 id="tracks-recording"><code>tracks</code> (Recording)<a class="headerlink" href="#tracks-recording" title="Link to this section">&para;</a></h3>
+<p>Frame by frame, only pitch (f0), its strength, HNR and formant frequencies and bandwidths; the other measures have no track.</p>
+<ul>
+<li><strong>Units:</strong> Per channel; the feature table below lists each.</li>
+<li><strong>Time resolution:</strong> Each group on its own frames: <code>f0_hz</code> and <code>f0_strength</code> from the FCPE tracker on a fixed 10 ms step (<code>hop_length_s</code> does not change it); HNR and formants on Praat's frames, a 5 ms step by default. Unvoiced frames are missing (NaN). Frame times are integer nanoseconds.</li>
+<li><strong>Stored as:</strong> <code>timestamps_ns</code> (ns), <code>mtime_ns</code> (ns), <code>absolute_start_ns</code> (ns)</li>
+</ul>
+<details>
+<summary>11 columns from the <code>praat</code> backend, with their units</summary>
+<table role="table">
+<thead>
+<tr role="row">
+<th>Column</th>
+<th>Unit</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Column" role="cell"><code>f0_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>f0_strength</code></td>
+<td data-label="Unit" role="cell">1</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>hnr_db</code></td>
+<td data-label="Unit" role="cell">dB</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>f1_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>f2_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>f3_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>f4_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>b1_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>b2_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>b3_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+<tr role="row">
+<td data-label="Column" role="cell"><code>b4_hz</code></td>
+<td data-label="Unit" role="cell">Hz</td>
+</tr>
+</tbody>
+</table>
+</details>
+<h3 id="nuclei-events"><code>nuclei</code> (Events)<a class="headerlink" href="#nuclei-events" title="Link to this section">&para;</a></h3>
+<p>The times of the syllable nuclei the speech-rate features count, with their intensity in dB.</p>
+<ul>
+<li><strong>Units:</strong> <code>time_ns</code> in integer nanoseconds; <code>value</code> in dB.</li>
+<li><strong>Time resolution:</strong> One event per nucleus counted, on the audio's clock.</li>
+<li><strong>Stored as:</strong> <code>time_ns</code> (ns), <code>time_step_ns</code> (ns)</li>
+</ul>
+<h3 id="period_marks-events"><code>period_marks</code> (Events)<a class="headerlink" href="#period_marks-events" title="Link to this section">&para;</a></h3>
+<p>The opening pulse of each glottal period, with its duration in s.</p>
+<ul>
+<li><strong>Units:</strong> <code>time_ns</code> in integer nanoseconds; <code>value</code> in s.</li>
+<li><strong>Time resolution:</strong> One event per period inside the f0 range, on the audio's clock.</li>
+<li><strong>Stored as:</strong> <code>time_ns</code> (ns), <code>time_step_ns</code> (ns)</li>
+</ul>
+<h2 id="example">Example<a class="headerlink" href="#example" title="Link to this section">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub</span><span class="w"> </span><span class="kn">import</span> <span class="n">hf_hub_download</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">senselab</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sl</span>
+
+<span class="n">audio</span> <span class="o">=</span> <span class="n">hf_hub_download</span><span class="p">(</span><span class="s2">&quot;sensein/senselab-examples&quot;</span><span class="p">,</span> <span class="s2">&quot;audio/read_speech.flac&quot;</span><span class="p">,</span> <span class="n">repo_type</span><span class="o">=</span><span class="s2">&quot;dataset&quot;</span><span class="p">,</span> <span class="n">revision</span><span class="o">=</span><span class="s2">&quot;427e01a65937e8b0996a038afb9178a8ea3b8332&quot;</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">sl</span><span class="o">.</span><span class="n">audio</span><span class="o">.</span><span class="n">voice_features</span><span class="p">(</span><span class="n">audio</span><span class="p">)</span>
+<span class="n">features</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">outputs</span><span class="p">[</span><span class="s2">&quot;features&quot;</span><span class="p">]</span>
+</code></pre></div>
+<h2 id="limits-and-accuracy">Limits and accuracy<a class="headerlink" href="#limits-and-accuracy" title="Link to this section">&para;</a></h2>
+<ul>
+<li>Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough or breathy disordered voice, they are less reliable and should be read with the recording.</li>
+<li>Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can get a lower value than a less rough one. <code>jitter_periods_left_out</code> and <code>shimmer_periods_left_out</code> are the shares that <code>local_jitter</code> and <code>local_shimmer</code> leave out of the pairs of neighboring periods (a pause counts as one long period). The measures over several periods, such as <code>ppq5_jitter</code>, leave out more.</li>
+<li><code>time_without_periods</code> is the share of the recording where Praat found no periods: voiceless sounds, pauses, and breaks of the voice alike. Read it with the shares above, which can fall in the roughest voice as fewer periods are found.</li>
+<li>HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of them when the voice is breathy, which makes the HNR look better. <code>hnr_frames_left_out</code> is their share.</li>
+<li><code>opensmile</code> leaves out frames by rules of its own and does not say how many.</li>
+<li>A higher <code>mean_cpp</code> means a stronger cepstral peak over the trend line in each frame, read as a more periodic voice. CPP depends on the <code>cpp_*</code> settings, so values from two settings must not be compared.</li>
+<li>Noise raises the speech rate: one read passage gave 3.8 syllables a second, and 4.8 with noise added.</li>
+<li>The speech-rate features are an estimate from the sound alone, with no transcript: <code>nuclei</code> are intensity peaks Praat counts as syllables. <code>mean_pause_dur</code> is missing for a recording without a pause; 1.x gave 0. For a rate from words, use <code>audio.speech_to_text</code> for the word times and count the words over the time they span.</li>
+<li>Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.</li>
+<li><code>praat</code> takes mono 16 kHz audio and <code>opensmile</code> mono audio; convert other recordings first with <code>signal.channels</code> and <code>signal.resample</code>.</li>
+</ul>
+<p><a id="choosing-a-backend"></a></p>
+<h2 id="how-it-is-computed">How it is computed<a class="headerlink" href="#how-it-is-computed" title="Link to this section">&para;</a></h2>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Backend</th>
+<th>Pick it when</th>
+<th>Runs in</th>
+<th>Devices</th>
+<th>GPU memory</th>
+<th>Code: commercial use</th>
+<th>Models: commercial use</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Backend" role="cell"><code>praat</code></td>
+<td data-label="Pick it when" role="cell">Praat through parselmouth, the default, with the pitch range found by the FCPE pitch tracker; GPL-licensed code.</td>
+<td data-label="Runs in" role="cell">own env <code>praat</code></td>
+<td data-label="Devices" role="cell">cpu</td>
+<td data-label="GPU memory" role="cell">-</td>
+<td data-label="Code: commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Models: commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+</tr>
+<tr role="row">
+<td data-label="Backend" role="cell"><code>opensmile</code></td>
+<td data-label="Pick it when" role="cell">openSMILE's eGeMAPS v02 set, the standard 88 measures; not for commercial use.</td>
+<td data-label="Runs in" role="cell">own env <code>opensmile</code></td>
+<td data-label="Devices" role="cell">cpu</td>
+<td data-label="GPU memory" role="cell">-</td>
+<td data-label="Code: commercial use" role="cell"><span class="answer answer-no">no</span></td>
+<td data-label="Models: commercial use" role="cell">-</td>
+</tr>
+</tbody>
+</table>
+<p>Models a backend loads by itself, which a call does not name:</p>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Model</th>
+<th>Backend</th>
+<th>Role</th>
+<th>Loaded for</th>
+<th>License</th>
+<th>Commercial use</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Model" role="cell"><code>package:torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt#sha256=b9aeaeb673436eeda50ceafd632aa681aa63417e52eae4207503d180c9b10015</code></td>
+<td data-label="Backend" role="cell">praat</td>
+<td data-label="Role" role="cell">pitch</td>
+<td data-label="Loaded for" role="cell">every call</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+</tr>
+</tbody>
+</table>
+<p>Refused until you allow it, for its license: <code>opensmile</code>. <a href="../concepts.html#licenses">Licenses</a> says why and how.</p>
+<p><a id="api-details"></a></p>
+<h2 id="settings-and-programming-details">Settings and programming details<a class="headerlink" href="#settings-and-programming-details" title="Link to this section">&para;</a></h2>
+<p>Voice features of mono speech: <code>features</code> is one <code>Intervals</code> row, the recording, with a named column of each.</p>
+<p>Under <code>output="track"</code>, <code>features</code> is <code>Absent</code> (<code>not-requested</code>) and <code>tracks</code> is one recording of irregular groups,
+one per analysis, at its frame times, a missing frame NaN; under <code>summary</code>, <code>tracks</code> is <code>Absent</code>. <code>nuclei</code> holds
+the syllable nuclei the speech-rate features count, and <code>period_marks</code> the glottal periods of a <code>track</code> call that
+asks for them; each is <code>Absent</code> (<code>not-requested</code>) when the call asks for neither, and <code>opensmile</code> gives neither.
+A feature the recording leaves undefined is NaN (a missing value). <code>praat</code> takes mono 16 kHz audio, so resample
+first, and is the default backend; <code>opensmile</code> is not for commercial use. Measure spans of a recording by cropping
+it first.</p>
+<p><code>senselab.audio.voice_features(...)</code> runs the task once. <code>senselab.audio.VoiceFeatures(...)</code> configures it without running it: call it, <code>.map</code> it over a dataset or add it to a <code>Pipeline</code>. The same call as JSON, for an agent or a script: <code>{"task": "audio.voice_features", "inputs": {"audio": "&lt;path&gt;"}, "params": {}, "model": null, "backend_params": {}}</code>.</p>
+<h3 id="inputs">Inputs<a class="headerlink" href="#inputs" title="Link to this section">&para;</a></h3>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Port</th>
+<th>Type</th>
+<th>Given as</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Port" role="cell"><code>audio</code></td>
+<td data-label="Type" role="cell"><code>Audio</code></td>
+<td data-label="Given as" role="cell">The speech to measure, one channel, best of one speaker. Give a path to a local file, read when the call runs, or the Audio object.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="settings">Settings<a class="headerlink" href="#settings" title="Link to this section">&para;</a></h3>
+<p>Params of <code>audio.voice_features</code>: the <code>features</code> to measure, <code>summary</code> or <code>track</code> output, and the analysis.</p>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Param</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Param" role="cell"><code>features</code></td>
+<td data-label="Type" role="cell">array of string or null</td>
+<td data-label="Default" role="cell"><code>null</code></td>
+<td data-label="Meaning" role="cell">Features of the backend's list; None takes all of them. A track is one feature.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>output</code></td>
+<td data-label="Type" role="cell"><code>"summary"</code> or <code>"track"</code></td>
+<td data-label="Default" role="cell"><code>"summary"</code></td>
+<td data-label="Meaning" role="cell"><code>summary</code>: one value per feature over the recording; <code>track</code>: each feature at its frame times.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>f0_range_hz</code></td>
+<td data-label="Type" role="cell">array or null</td>
+<td data-label="Default" role="cell"><code>null</code></td>
+<td data-label="Meaning" role="cell">The lowest and highest f0 searched, in Hz; None derives it from the recording.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>win_length_s</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0) or null</td>
+<td data-label="Default" role="cell"><code>null</code></td>
+<td data-label="Meaning" role="cell">Analysis window in seconds; None takes the backend's.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>hop_length_s</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0) or null</td>
+<td data-label="Default" role="cell"><code>null</code></td>
+<td data-label="Meaning" role="cell">Frame step in seconds; None takes the backend's (the <code>praat</code> f0 track is fixed at 10 ms).</td>
+</tr>
+</tbody>
+</table>
+<h3 id="settings-of-one-backend">Settings of one backend<a class="headerlink" href="#settings-of-one-backend" title="Link to this section">&para;</a></h3>
+<p>Params of the <code>praat</code> backend, given as <code>backend_params={"praat": {...}}</code>:</p>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Param</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Param" role="cell"><code>fcpe_voicing_threshold</code></td>
+<td data-label="Type" role="cell">number (minimum 0, maximum 1)</td>
+<td data-label="Default" role="cell"><code>0.3</code></td>
+<td data-label="Meaning" role="cell">A frame is voiced where FCPE's latent peak is over this.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>fcpe_range_low_percentile</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>1.0</code></td>
+<td data-label="Meaning" role="cell">The percentile of FCPE's voiced f0 that the range floor is taken from.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>fcpe_range_high_percentile</code></td>
+<td data-label="Type" role="cell">number (maximum 100, exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>99.0</code></td>
+<td data-label="Meaning" role="cell">The percentile of FCPE's voiced f0 that the range ceiling is taken from.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>fcpe_range_margin</code></td>
+<td data-label="Type" role="cell">number (minimum 1.0)</td>
+<td data-label="Default" role="cell"><code>1.2</code></td>
+<td data-label="Meaning" role="cell">Divides the floor percentile and multiplies the ceiling percentile.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>fcpe_chunk_s</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>240.0</code></td>
+<td data-label="Meaning" role="cell">Seconds of audio per FCPE pass; results for an item longer than this depend on it.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>fcpe_overlap_s</code></td>
+<td data-label="Type" role="cell">number (minimum 0.96)</td>
+<td data-label="Default" role="cell"><code>1.0</code></td>
+<td data-label="Meaning" role="cell">Seconds of context either side of a chunk, over the receptive field of FCPE's convolutions.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>search_floor_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>50.0</code></td>
+<td data-label="Meaning" role="cell">Lowest f0 of the range and of the wide search.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>search_ceiling_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>600.0</code></td>
+<td data-label="Meaning" role="cell">Highest f0 of the range and of the wide search.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>pitch_floor_divisor</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>1.5</code></td>
+<td data-label="Meaning" role="cell">Where FCPE finds no voiced frame: divides the 5th percentile to give the floor.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>pitch_ceiling_quartile_multiplier</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>2.5</code></td>
+<td data-label="Meaning" role="cell">Multiplies the upper quartile in the ceiling's first term.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>pitch_pinned_percentile</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>95.0</code></td>
+<td data-label="Meaning" role="cell">The percentile the pinned test reads and the ceiling's second term scales.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>pitch_excursion_multiplier</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>1.5</code></td>
+<td data-label="Meaning" role="cell">Multiplies that percentile in the ceiling's second term.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>pitch_pinned_octave_ratio</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>2.0</code></td>
+<td data-label="Meaning" role="cell">Multiple of the search floor that percentile must clear for the narrowing to apply.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>max_formants</code></td>
+<td data-label="Type" role="cell">integer (minimum 1)</td>
+<td data-label="Default" role="cell"><code>5</code></td>
+<td data-label="Meaning" role="cell">Praat's maximum number of formants.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>maximum_formant_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>5000.0</code></td>
+<td data-label="Meaning" role="cell">Praat's formant ceiling.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>pre_emphasis_from_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>50.0</code></td>
+<td data-label="Meaning" role="cell">Praat's pre-emphasis corner.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_pitch_floor_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>60.0</code></td>
+<td data-label="Meaning" role="cell">CPP: the pitch floor that sets the analysis window, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_time_step_s</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>0.002</code></td>
+<td data-label="Meaning" role="cell">CPP: the hop between cepstrogram frames, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_max_frequency_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>5000.0</code></td>
+<td data-label="Meaning" role="cell">CPP: the upper edge of the analyzed band, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_preemphasis_from_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>50.0</code></td>
+<td data-label="Meaning" role="cell">CPP: the pre-emphasis corner before framing, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_time_averaging_s</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.01</code></td>
+<td data-label="Meaning" role="cell">CPP: the first smoothing window, across frames, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_quefrency_averaging_s</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.001</code></td>
+<td data-label="Meaning" role="cell">CPP: the second smoothing window, across quefrency, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_peak_search_floor_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>60.0</code></td>
+<td data-label="Meaning" role="cell">CPP: the lowest f0 the peak is searched for, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_peak_search_ceiling_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>700.0</code></td>
+<td data-label="Meaning" role="cell">CPP: the highest f0 the peak is searched for, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_trend_start_s</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.001</code></td>
+<td data-label="Meaning" role="cell">CPP: the lowest quefrency the trend line is fitted over, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_trend_end_s</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.0</code></td>
+<td data-label="Meaning" role="cell">CPP: the highest quefrency the trend line is fitted over, in s; 0 is the end.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>cpp_robust_tolerance</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>0.05</code></td>
+<td data-label="Meaning" role="cell">CPP: relative slope change below which the robust fit has converged.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_silence_db</code></td>
+<td data-label="Type" role="cell">number</td>
+<td data-label="Default" role="cell"><code>-25.0</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the silence threshold, in dB below the 99th-percentile intensity.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_min_pause_s</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.3</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the shortest pause counted as silent, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_min_sounding_s</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.1</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the shortest sounding interval, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_minimum_pitch_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>50.0</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the minimum pitch of the intensity, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_time_step_s</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>0.016</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the intensity frame step, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_silence_quantile</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>0.99</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the intensity quantile the silence threshold is set from.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_min_dip_db</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>4.0</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the smallest intensity dip beside a peak, in dB.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_noisy_min_dip_db</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>2.0</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the smallest dip, in dB, when the mean HNR is below its threshold.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_hnr_threshold_db</code></td>
+<td data-label="Type" role="cell">number</td>
+<td data-label="Default" role="cell"><code>60.0</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the mean HNR, in dB, below which the noisy dip is used.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_pitch_time_step_s</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>0.02</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the frame step of the pitch used to voice a peak, in s.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_pitch_floor_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>30.0</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the pitch floor, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_pitch_ceiling_hz</code></td>
+<td data-label="Type" role="cell">number (exclusiveMinimum 0)</td>
+<td data-label="Default" role="cell"><code>450.0</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the pitch ceiling, in Hz.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_pitch_candidates</code></td>
+<td data-label="Type" role="cell">integer (minimum 1)</td>
+<td data-label="Default" role="cell"><code>4</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the maximum number of pitch candidates.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_silence_threshold</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.03</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the silence threshold of the pitch search.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_voicing_threshold</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.25</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the voicing threshold of the pitch search.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_voiced_unvoiced_cost</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.25</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the voiced/unvoiced cost of the pitch search.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_octave_cost</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.01</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the octave cost of the pitch search.</td>
+</tr>
+<tr role="row">
+<td data-label="Param" role="cell"><code>speech_rate_octave_jump_cost</code></td>
+<td data-label="Type" role="cell">number (minimum 0)</td>
+<td data-label="Default" role="cell"><code>0.35</code></td>
+<td data-label="Meaning" role="cell">Speech rate: the octave-jump cost of the pitch search.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="versions-and-licenses-of-the-code">Versions and licenses of the code<a class="headerlink" href="#versions-and-licenses-of-the-code" title="Link to this section">&para;</a></h3>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Backend</th>
+<th>Version</th>
+<th>Code license</th>
+<th>Copyleft</th>
+<th>Supports</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Backend" role="cell"><code>praat</code></td>
+<td data-label="Version" role="cell">8</td>
+<td data-label="Code license" role="cell">(BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (GPL-3.0-or-later) AND (MIT) AND (PSF-2.0)</td>
+<td data-label="Copyleft" role="cell">strong</td>
+<td data-label="Supports" role="cell">every value</td>
+</tr>
+<tr role="row">
+<td data-label="Backend" role="cell"><code>opensmile</code></td>
+<td data-label="Version" role="cell">2</td>
+<td data-label="Code license" role="cell">(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (LicenseRef-audEERING-Research) AND (MIT) AND (MIT-0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)</td>
+<td data-label="Copyleft" role="cell">weak</td>
+<td data-label="Supports" role="cell"><code>output</code>: 'summary'; <code>f0_range_hz</code>: None; <code>win_length_s</code>: None; <code>hop_length_s</code>: None</td>
+</tr>
+</tbody>
+</table>
+<h3 id="machine-readable">Machine-readable<a class="headerlink" href="#machine-readable" title="Link to this section">&para;</a></h3>
+<p><a href="audio.voice_features.json">audio.voice_features.json</a> is the full JSON Schema; the <a href="../tasks.json">task catalogue</a> holds this page's entry. Version 2.</p>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+  
+    <p class="as-markdown"><a href="audio.voice_features.md">This page as markdown</a></p>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../questions/how-the-voice-sounds/index.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Overview">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Overview
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="./signal.envelope.html" class="md-footer__link md-footer__link--next" aria-label="Next: signal.envelope">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                signal.envelope
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      senselab 2.x is a draft with no release yet. <a href="https://sensein.group/senselab/">Docs of senselab 1.x</a>. <a href="https://github.com/sensein/senselab">Source and issues on GitHub</a>.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["content.code.copy","navigation.footer","navigation.indexes","navigation.path","navigation.tabs","navigation.top","search.highlight","toc.follow"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+  
+  
+      <script src="../assets/javascripts/bundle.3509a7a6.min.js"></script>
+      
+      
+    
+
+  </body>
+</html>

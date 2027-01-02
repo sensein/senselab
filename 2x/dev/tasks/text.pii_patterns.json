@@ -1,0 +1,376 @@
+{
+  "task": "text.pii_patterns",
+  "version": "1",
+  "kind": "transform",
+  "description": "Find private details by their form, with no model; names, places and much else are not found.\n\nNot found: names, places, organizations, health conditions and other identifying details, dates in words, years,\nZIP codes, card numbers and bare ten-digit numbers. So this is never enough alone to make a text safe to share.\n\nFound: e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, US social\nsecurity numbers in three groups, numeric dates, ages over 89 in common phrasings, and a number after a label such\nas `MRN`, over all its groups of digits.\n`spans` are `TextSpans` in the categories `CONTACT`, `DATE_TIME` and `ID` of `text.pii_spans`, each with a score.",
+  "limits": [
+    "It does not find names, places, organizations, health conditions or other identifying details, dates in words or years, ZIP codes, card numbers, or bare ten-digit numbers. It is never enough alone to make a text safe to share.",
+    "It finds e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, such as 617-555-0142, US social security numbers written 123-45-6789 or 123 45 6789, dates written 4/5/1971 or 1971-04-05, and a number after a label such as `MRN` or `account number`, over all its groups of digits. IPv6 addresses, other telephone forms, other labels, and other numbers without a label are not found.",
+    "It finds ages over 89 only in these phrasings: `94 years old`, `94 years of age`, `94 yrs old`, `94 y/o`, `aged 94`, `turned 94`, `I am 94` and `she is 94`, `over 94`, `in her late nineties`, and the same with the number in words. Another phrasing, such as `94 last May`, is not found.",
+    "The labels and the age phrases are English.",
+    "Its spans are of the type and categories of those of `text.pii_spans`, so `audio.redact` takes either. No tool joins two such results: to mask a recording by both, give `audio.redact` one of them, then give its masked audio to `audio.redact` again with the other.",
+    "Its accuracy is not evaluated.",
+    "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one character. To cut your own text by them, first use `unicodedata.normalize(\"NFC\", text)`.",
+    "The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an overlapping span of another category, which names both; `PERSON_not_looked_for`, 1 for a text with words: no name is found; `LOCATION_not_looked_for`, 1 for a text with words: no place is found; `ORGANIZATION_not_looked_for`, 1 for a text with words: no organization is found; `CONDITION_not_looked_for`, 1 for a text with words: no health condition is found; `OTHER_not_looked_for`, 1 for a text with words: no other identifying detail is found."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.pii_patterns'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "patterns"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "text.pii_patterns",
+      "inputs": {
+        "text": "<text>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.pii_patterns inputs",
+    "type": "object",
+    "properties": {
+      "text": {
+        "title": "Text",
+        "description": "The text to search, such as the text of a transcript. Give the text itself as a string (not a path), or a PlainText.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "the text itself"
+          },
+          {
+            "$ref": "#/$defs/PlainText"
+          }
+        ]
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "PlainText": {
+        "additionalProperties": false,
+        "description": "Text held in canonical form (`canonical_text`), identified by its content.\n\n`identity` is `\"content:\" + value_digest(IDENTITY_TYPE, {\"content\": content})`, derived by validation:\nomitted, it is filled in; supplied, it must equal the derived one.",
+        "properties": {
+          "format": {
+            "default": "text@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "identity"
+        ],
+        "title": "PlainText",
+        "type": "object",
+        "x-senselab-format": "text@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Base for a task's params.",
+    "properties": {},
+    "title": "TaskParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "patterns": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.pii_patterns outputs",
+    "type": "object",
+    "properties": {
+      "spans": {
+        "title": "TextSpans",
+        "$ref": "#/$defs/TextSpans",
+        "description": "The stretches of a text that have the form of a contact detail, an identifying number, a numeric date or an age over 89, each with its category and a score. Names and places are not among them. Units: Character offsets into the text; the categories CONTACT, DATE_TIME and ID. Resolution: Character-exact."
+      }
+    },
+    "required": [
+      "spans"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TextSpans": {
+        "additionalProperties": false,
+        "description": "Columnar labelled character spans `[start[i], end[i])` over the text whose content identity is `text`.\n\nOffsets count code points of the text's canonical content, of `length` code points, with\n`0 <= start <= end <= length`; `score` is an optional finite score per span. No spans is a valid answer: none\nwas found, or the text had nothing to read.",
+        "properties": {
+          "format": {
+            "default": "text-spans@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "text": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Text",
+            "type": "string"
+          },
+          "length": {
+            "description": "Length of the text in code points.",
+            "minimum": 0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "start": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "end": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "score": {
+            "anyOf": [
+              {
+                "description": "1-D array. One finite score per span.",
+                "items": {
+                  "type": "number"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          }
+        },
+        "required": [
+          "text",
+          "length",
+          "start",
+          "end",
+          "label"
+        ],
+        "title": "TextSpans",
+        "type": "object",
+        "x-senselab-format": "text-spans@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "patterns",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_patterns/patterns: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.PiiPatterns",
+    "function": "text.pii_patterns"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

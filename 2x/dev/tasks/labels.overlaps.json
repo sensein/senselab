@@ -1,0 +1,598 @@
+{
+  "task": "labels.overlaps",
+  "version": "1",
+  "kind": "transform",
+  "description": "Find and classify the overlaps between spans of different speakers, such as inter-pausal units.\n\n`overlaps` has one row per overlapping pair, over the overlap: `holder` and `overlapper` are the rows of `spans`,\nthe holder's starting first. Its label is `backchannel` when either span holds 1 in a column `backchannel`,\n`non_competitive` when it starts near the end of the holder's span, else `competitive`; `yielded` is 1 when the\nholder of a competitive overlap stopped and the overlapper outlasted them, 0 when not, NaN on the others.\n`by_speaker` has one row per speaker: their overlaps, the competitive ones they made and received, how many of\neach took the floor, and `floor_holding_index`, the share of their competitive overlaps they came out of speaking.\n\nLimits: every row is held in memory, so memory use grows with their number.",
+  "limits": [
+    "Competitive or not is judged from timing alone, by the windows in the params.",
+    "It sees only the overlaps the spans hold; a diarization that keeps one speaker at a time has none."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'labels.overlaps'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "labels.overlaps",
+      "inputs": {
+        "spans": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "labels.overlaps inputs",
+    "type": "object",
+    "properties": {
+      "spans": {
+        "title": "Intervals",
+        "description": "Stretches of speech, labeled by speaker, such as those between pauses. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "spans"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `labels.overlaps`: the windows, in seconds, that tell competitive overlaps and their outcome.",
+    "properties": {
+      "terminal_window_s": {
+        "default": 0.5,
+        "description": "An overlap starting within this of the end of the span it overlaps is not competitive.",
+        "minimum": 0,
+        "title": "Terminal Window S",
+        "type": "number"
+      },
+      "yield_window_s": {
+        "default": 2.0,
+        "description": "The speaker overlapped yields when their span ends within this of the overlap's start.",
+        "minimum": 0,
+        "title": "Yield Window S",
+        "type": "number"
+      }
+    },
+    "title": "OverlapsParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "labels.overlaps outputs",
+    "type": "object",
+    "properties": {
+      "overlaps": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Where two speakers' spans overlap, whether the overlap is competitive and who keeps speaking. Units: `start_ns`/`end_ns`, integer nanoseconds on the recording's clock; labels `backchannel`, `competitive` or `non_competitive`, and a flag. Resolution: One row per overlapping pair."
+      },
+      "by_speaker": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each speaker's overlaps, those they made and received, and how many took the floor. Units: `start_ns`/`end_ns`, integer nanoseconds on the recording's clock; counts and a fraction. Resolution: One row per speaker."
+      }
+    },
+    "required": [
+      "by_speaker",
+      "overlaps"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of labels.overlaps/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "labels.Overlaps",
+    "function": "labels.overlaps"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

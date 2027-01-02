@@ -1,0 +1,997 @@
+{
+  "task": "metrics.asr_agreement",
+  "version": "3",
+  "kind": "transform",
+  "description": "Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a reference.\n\nWithout `spans` it fills the output `recording`, one row over the primary's extent (an empty span on the clock\n`untimed` when it has none). With them it fills `by_span`, a row for each of `spans`, such as speaker turns, in\norder and with its label, over the words whose midpoint the half-open span holds; both transcripts then need word\ntimes. The other output is `Absent` (`not-requested`). The words are not split by speaker, so for overlapping\nspeech give one speaker's at a time.\n\nEach output's `measures` are the word counts; the primary scored against the secondary, `inter_system_wer`; the word\nedits over the longer count, `inter_system_disagreement`; and the primary's word confidences. An undefined value is\nNaN. None of them is an error rate of the primary: `metrics.wer` measures that against a reference.\n\nWords are compared without case and punctuation; in scripts written without spaces, such as Chinese, Japanese and\nThai, each letter counts as a word.\n\n`estimate`, a predicted error rate, is always `Absent` (`no-verified-producer`).\n\nMemory grows about linearly with the length of the transcripts.",
+  "limits": [
+    "Agreement is not accuracy: no column is an error rate of either transcript, and the predicted error rate (`estimate`) is always absent.",
+    "Measuring by span needs word times in both transcripts, and words are not split by speaker.",
+    "The default hesitation words and low-confidence threshold come from senselab 1.x and are not fitted or checked on any 2.x recognizer."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'metrics.asr_agreement'",
+      "task_version": "optional; the declared version, '3'",
+      "inputs": "one value per input port, as each port's description says; one not in `required` may be left out",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy-asr-agreement"
+      ],
+      "stacks": [
+        "metric"
+      ]
+    },
+    "example": {
+      "task": "metrics.asr_agreement",
+      "inputs": {
+        "primary": "<object>",
+        "secondary": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.asr_agreement inputs",
+    "type": "object",
+    "properties": {
+      "primary": {
+        "title": "Transcript",
+        "description": "The transcript whose words are counted. Give the Transcript object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Transcript"
+      },
+      "secondary": {
+        "title": "Transcript",
+        "description": "The transcript of another recognizer of the same recording. Give the Transcript object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Transcript"
+      },
+      "spans": {
+        "title": "Intervals",
+        "description": "May be left out. Without it, the whole recording is measured (`recording`). The spans to measure one by one (`by_span`), such as speaker turns. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "primary",
+      "secondary"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TranscriptNode": {
+        "additionalProperties": false,
+        "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence"
+          },
+          "no_speech_prob": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "No Speech Prob"
+          },
+          "token_entropy": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Token Entropy"
+          },
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/TranscriptNode"
+            },
+            "title": "Children",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptNode",
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "description": "A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.\n\nA transcript is a `Text`: its `content` is its segments' texts in canonical form, joined by `SEGMENT_SEPARATOR`.\n\nEvery span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that\nproduced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript\nwith no span may declare neither.\n\n`language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in\nmore than one or could not be told, and None when nobody said. One without a language is written as\n`transcript@3.0`, without the field. One with a node carrying `no_speech_prob` or `token_entropy` is written as\n`transcript@3.2`; a transcript with neither new score keeps its earlier format.",
+        "properties": {
+          "format": {
+            "default": "transcript@3.1",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "additionalProperties": false,
+              "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+              "properties": {
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                },
+                "span": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                      "properties": {
+                        "start_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "Start Ns",
+                          "type": "integer"
+                        },
+                        "end_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "End Ns",
+                          "type": "integer"
+                        },
+                        "clock_id": {
+                          "minLength": 1,
+                          "title": "Clock Id",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start_ns",
+                        "end_ns",
+                        "clock_id"
+                      ],
+                      "title": "Span",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "confidence": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Confidence"
+                },
+                "no_speech_prob": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "No Speech Prob"
+                },
+                "token_entropy": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Token Entropy"
+                },
+                "children": {
+                  "default": [],
+                  "items": {
+                    "$ref": "#/$defs/TranscriptNode"
+                  },
+                  "title": "Children",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "title": "TranscriptNode",
+              "type": "object"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "extent": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "time_step_ns": {
+            "anyOf": [
+              {
+                "ge": -9223372036854775808,
+                "gt": 0,
+                "le": 9223372036854775807,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Step Ns"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Language"
+          }
+        },
+        "required": [
+          "segments"
+        ],
+        "title": "Transcript",
+        "type": "object",
+        "x-senselab-format": "transcript@3.1"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `metrics.asr_agreement`: how words are counted and scored.",
+    "properties": {
+      "filler_words": {
+        "description": "Normalized words left out of both transcripts. Omitted, the packaged English hesitations.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Filler Words",
+        "type": "array",
+        "default": [
+          "uh",
+          "um",
+          "uhm",
+          "umm",
+          "er",
+          "erm",
+          "ah",
+          "eh",
+          "ehm",
+          "hm",
+          "hmm",
+          "mm",
+          "mhm"
+        ]
+      },
+      "low_confidence_threshold": {
+        "description": "The confidence below which a word of `primary` counts in `low_confidence_fraction`.",
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Low Confidence Threshold",
+        "type": "number",
+        "default": 0.45
+      }
+    },
+    "title": "AsrAgreementParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy-asr-agreement": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.asr_agreement outputs",
+    "type": "object",
+    "properties": {
+      "recording": {
+        "title": "RecognizerAgreement",
+        "$ref": "#/$defs/RecognizerAgreement",
+        "description": "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits over the longer count (`inter_system_disagreement`) and the primary's word confidences, over the whole recording. Units: `start_ns`/`end_ns`, integer nanoseconds of what was measured; word counts, ratios and probabilities. Resolution: One row per recording."
+      },
+      "by_span": {
+        "title": "RecognizerAgreement",
+        "$ref": "#/$defs/RecognizerAgreement",
+        "description": "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits over the longer count (`inter_system_disagreement`) and the primary's word confidences, over the words of each span you give, such as a speaker turn. Units: `start_ns`/`end_ns`, integer nanoseconds of what was measured; word counts, ratios and probabilities. Resolution: One row per span."
+      }
+    },
+    "required": [
+      "by_span",
+      "recording"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "RecognizerAgreement": {
+        "additionalProperties": false,
+        "description": "How far two recognisers' transcripts of one recording agree, over each of some spans.\n\n`measures` are what was measured, a row per span. `estimate` says why no error rate is predicted from them.",
+        "properties": {
+          "format": {
+            "default": "recognizer-agreement@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "measures": {
+            "additionalProperties": false,
+            "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+            "properties": {
+              "format": {
+                "default": "intervals@3.0",
+                "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+                "title": "Format",
+                "type": "string"
+              },
+              "start_ns": {
+                "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+                "items": {
+                  "type": "integer"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "title": "Start Ns",
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1,
+                "x-senselab-unit": "ns"
+              },
+              "end_ns": {
+                "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+                "items": {
+                  "type": "integer"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "title": "End Ns",
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1,
+                "x-senselab-unit": "ns"
+              },
+              "label": {
+                "description": "1-D array. One label per row, all of one kind.",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "title": "Label",
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1
+              },
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "time_step_ns": {
+                "ge": -9223372036854775808,
+                "gt": 0,
+                "le": 9223372036854775807,
+                "title": "Time Step Ns",
+                "type": "integer"
+              },
+              "value_names": {
+                "default": [],
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Value Names",
+                "type": "array"
+              },
+              "value_units": {
+                "default": [],
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Value Units",
+                "type": "array"
+              },
+              "values": {
+                "anyOf": [
+                  {
+                    "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "type": "array"
+                    },
+                    "properties": {
+                      "dtype": {
+                        "type": "string"
+                      },
+                      "shape": {
+                        "items": {
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "values": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "dtype",
+                      "shape",
+                      "values"
+                    ],
+                    "type": [
+                      "array",
+                      "object"
+                    ],
+                    "x-senselab-ndim": 2
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Values"
+              }
+            },
+            "required": [
+              "start_ns",
+              "end_ns",
+              "label",
+              "clock_id",
+              "time_step_ns"
+            ],
+            "title": "Intervals",
+            "type": "object"
+          },
+          "estimate": {
+            "additionalProperties": false,
+            "description": "A value that is not there: `cause_class` says whether the content or the environment lacks it, `cause` why.\n\n`cause` is one of the vocabulary in `runtime/data/absent_causes.yaml`, which the runtime checks where an absence\nenters it. `source` names the node that produced it and is not part of the value's identity.",
+            "properties": {
+              "format": {
+                "default": "absent@1.0",
+                "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+                "title": "Format",
+                "type": "string"
+              },
+              "cause_class": {
+                "enum": [
+                  "content",
+                  "environment"
+                ],
+                "title": "Cause Class",
+                "type": "string"
+              },
+              "cause": {
+                "minLength": 1,
+                "title": "Cause",
+                "type": "string"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Source"
+              }
+            },
+            "required": [
+              "cause_class",
+              "cause"
+            ],
+            "title": "Absent",
+            "type": "object"
+          }
+        },
+        "required": [
+          "measures",
+          "estimate"
+        ],
+        "title": "RecognizerAgreement",
+        "type": "object",
+        "x-senselab-format": "recognizer-agreement@1.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "primary",
+        "secondary"
+      ],
+      "property": "clock_id"
+    },
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "primary",
+        "spans"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy-asr-agreement",
+      "version": "3",
+      "stack": "metric",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of metrics.asr_agreement/numpy-asr-agreement: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "metrics.AsrAgreement",
+    "function": "metrics.asr_agreement"
+  },
+  "stacks": [
+    "metric"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

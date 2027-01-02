@@ -1,0 +1,940 @@
+{
+  "task": "text.disfluencies",
+  "version": "1",
+  "kind": "transform",
+  "description": "Find the disfluencies in what each speaker said, over the times of their words.\n\nA segment of `transcript` is what one speaker said in one turn, and `speakers` says who: `text.turns` writes both.\nBackchannels are left out. `disfluencies` has one row per event, in start order, labeled `filled_pause_uh`,\n`filled_pause_um`, `filled_pause_other`, `repetition` (words said again at once, filled pauses between them\nskipped), `cutoff` (a word that breaks off) or `prolongation`. Its `turn` is the segment, `word` the place of its\nfirst word there and `words` how many it spans; a filled pause has the silence `pause_before_s` and\n`pause_after_s` it, NaN at the turn's edge, and `speaker_follows`, 1 when another speaker is heard after it; a\nprolongation has its `zscore`. `by_speaker` has the counts, their rates per 100 words and per minute spoken, and\nthe filled pauses by place in the turn and by what follows.\n\nLimits: the whole transcript is held in memory, so memory use grows with its length. The packaged word lists, of\nfilled pauses above all, are for English. A transcript that names no language is read as English, which the run\nsays; one in another language is refused until the param `lexicon` gives the lists.",
+  "limits": [
+    "The whole transcript is held in memory, so memory use grows with its length.",
+    "Finds only what the transcript holds: a recognizer that drops filled pauses leaves them uncounted.",
+    "The packaged word lists are for English. A transcript that names no language is read as English, which the run says; one in another language is refused until `lexicon` gives the lists."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.disfluencies'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "text.disfluencies",
+      "inputs": {
+        "transcript": "<object>",
+        "speakers": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.disfluencies inputs",
+    "type": "object",
+    "properties": {
+      "transcript": {
+        "title": "Transcript",
+        "description": "The transcript with one segment per turn, as `text.turns` gives it. Give the Transcript object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Transcript"
+      },
+      "speakers": {
+        "title": "Intervals",
+        "description": "Who said each segment: the `turns` of `text.turns`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "speakers",
+      "transcript"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TranscriptNode": {
+        "additionalProperties": false,
+        "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence"
+          },
+          "no_speech_prob": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "No Speech Prob"
+          },
+          "token_entropy": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Token Entropy"
+          },
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/TranscriptNode"
+            },
+            "title": "Children",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptNode",
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "description": "A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.\n\nA transcript is a `Text`: its `content` is its segments' texts in canonical form, joined by `SEGMENT_SEPARATOR`.\n\nEvery span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that\nproduced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript\nwith no span may declare neither.\n\n`language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in\nmore than one or could not be told, and None when nobody said. One without a language is written as\n`transcript@3.0`, without the field. One with a node carrying `no_speech_prob` or `token_entropy` is written as\n`transcript@3.2`; a transcript with neither new score keeps its earlier format.",
+        "properties": {
+          "format": {
+            "default": "transcript@3.1",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "additionalProperties": false,
+              "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+              "properties": {
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                },
+                "span": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                      "properties": {
+                        "start_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "Start Ns",
+                          "type": "integer"
+                        },
+                        "end_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "End Ns",
+                          "type": "integer"
+                        },
+                        "clock_id": {
+                          "minLength": 1,
+                          "title": "Clock Id",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start_ns",
+                        "end_ns",
+                        "clock_id"
+                      ],
+                      "title": "Span",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "confidence": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Confidence"
+                },
+                "no_speech_prob": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "No Speech Prob"
+                },
+                "token_entropy": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Token Entropy"
+                },
+                "children": {
+                  "default": [],
+                  "items": {
+                    "$ref": "#/$defs/TranscriptNode"
+                  },
+                  "title": "Children",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "title": "TranscriptNode",
+              "type": "object"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "extent": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "time_step_ns": {
+            "anyOf": [
+              {
+                "ge": -9223372036854775808,
+                "gt": 0,
+                "le": 9223372036854775807,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Step Ns"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Language"
+          }
+        },
+        "required": [
+          "segments"
+        ],
+        "title": "Transcript",
+        "type": "object",
+        "x-senselab-format": "transcript@3.1"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `text.disfluencies`: the repeats and prolongations looked for, and the pause beside a filled pause.",
+    "properties": {
+      "lexicon": {
+        "additionalProperties": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "default": {},
+        "description": "Word lists that replace the packaged English ones, by name: each a list of words or phrases. A list left out is the packaged one.",
+        "examples": [
+          {
+            "fillers_um": [
+              "um",
+              "ehm"
+            ]
+          }
+        ],
+        "title": "Lexicon",
+        "type": "object"
+      },
+      "repetition_max_words": {
+        "default": 3,
+        "description": "The longest immediate repeat looked for, in words; 0 finds none.",
+        "minimum": 0,
+        "title": "Repetition Max Words",
+        "type": "integer"
+      },
+      "prolongation_z": {
+        "default": 2.0,
+        "description": "A word is prolonged when its duration per letter is over this many standard deviations above the mean of its speaker.",
+        "exclusiveMinimum": 0,
+        "title": "Prolongation Z",
+        "type": "number"
+      },
+      "prolongation_min_words": {
+        "default": 10,
+        "description": "The fewest words of a speaker prolongations are looked for in.",
+        "minimum": 2,
+        "title": "Prolongation Min Words",
+        "type": "integer"
+      },
+      "silent_pause_s": {
+        "default": 0.2,
+        "description": "A silence of at least this many seconds beside a filled pause is a pause, in `by_speaker`.",
+        "minimum": 0,
+        "title": "Silent Pause S",
+        "type": "number"
+      }
+    },
+    "title": "DisfluenciesParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.disfluencies outputs",
+    "type": "object",
+    "properties": {
+      "disfluencies": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each filled pause, repetition, cut-off word and prolongation, with the silence around filled pauses. Units: `start_ns`/`end_ns`, integer nanoseconds on the recording's clock; event labels, times in `s` and counts of words. Resolution: One row per event, from word times."
+      },
+      "by_speaker": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each speaker's counts of disfluencies and their rates per 100 words and per minute spoken. Units: `start_ns`/`end_ns`, integer nanoseconds on the recording's clock; counts and rates. Resolution: One row per speaker."
+      }
+    },
+    "required": [
+      "by_speaker",
+      "disfluencies"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "transcript",
+        "speakers"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.disfluencies/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.Disfluencies",
+    "function": "text.disfluencies"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

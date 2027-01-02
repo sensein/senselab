@@ -1,0 +1,7581 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="What senselab can tell you about recordings of people, and how to run it.">
+      
+      
+      
+        <link rel="canonical" href="https://sensein.group/senselab/2x/dev/api/senselab/reference/models.html">
+      
+      
+      
+      
+        <link rel="prev" href="./librispeech_example.html">
+      
+      
+        <link rel="next" href="./plans.html">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/logo.svg">
+      <meta name="generator" content="zensical-0.1.8">
+    
+    
+      
+        <title>Models - senselab 2.x (draft)</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../../assets/stylesheets/modern/main.537d608f.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/senselab.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+        <aside class="md-banner">
+          <div class="md-banner__inner md-grid md-typeset">
+            
+            
+  <strong>Draft of senselab 2.x: no release yet.</strong>
+  Pages and tools can still change. For the released version, see the
+  <a href="https://sensein.group/senselab/">docs of senselab 1.x</a>.
+
+          </div>
+          
+        </aside>
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="senselab 2.x (draft)" class="md-header__button md-logo" aria-label="senselab 2.x (draft)" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="senselab 2.x (draft)">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            senselab 2.x (draft)
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Models
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Follow the system"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Follow the system" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../index.html" class="md-tabs__link">
+          
+  
+  Start
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../tasks.html" class="md-tabs__link">
+          
+  
+  Tasks
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../pipelines.html" class="md-tabs__link">
+        
+  
+  Pipelines
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../comparisons.html" class="md-tabs__link">
+          
+  
+  Comparisons
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../../../dev/index.html" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="senselab 2.x (draft)" class="md-nav__button md-logo" aria-label="senselab 2.x (draft)" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="senselab 2.x (draft)">
+
+    </a>
+    senselab 2.x (draft)
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Start
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_1">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Start
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../install.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../quickstart.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quick start
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../concepts.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../network.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What senselab sends and downloads
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../sharing_errors.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Asking for help without sending your data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../from_1x.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Coming from senselab 1.x
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tasks
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Tasks
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  All tasks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/who-is-speaking-and-when/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Who is speaking, and when?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Who is speaking, and when?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.diarize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.diarize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speaker_enrollment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_enrollment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speaker_similarity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_similarity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.embedding_mean.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embedding_mean
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.embedding_centre.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embedding_centre
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.separate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.separate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speaker_roles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_roles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.backchannels.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.backchannels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.turn_taking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.turn_taking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.turn_taking_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.turn_taking_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.active_speaker.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.active_speaker
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.turns.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.turns
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.group_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.group_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.reduce.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.reduce
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.select_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.select_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.floor_transfers.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.floor_transfers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.overlaps.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.overlaps
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/what-was-said/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What was said, and when?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What was said, and when?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speech_to_text.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speech_to_text
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.align.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.align
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.word_consensus.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.word_consensus
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.dialogue_acts.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.dialogue_acts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.turn_markers.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.turn_markers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.syntax.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.syntax
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.asr_agreement.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.asr_agreement
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.expected_words.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.expected_words
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/how-the-voice-sounds/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How does the voice sound: pitch, loudness, voice quality, breathiness?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How does the voice sound: pitch, loudness, voice quality, breathiness?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.voice_features.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.voice_features
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.envelope.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.envelope
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.spectrum.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spectrum
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.spectrogram.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spectrogram
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.mel_filter_bank.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mel_filter_bank
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.track_movement.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.track_movement
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.synchrony.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.synchrony
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.loudness.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.loudness
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.entrainment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.entrainment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/speech-rate-and-pauses/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How is the speech produced: rate, pauses, articulation?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How is the speech produced: rate, pauses, articulation?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speech_probability.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speech_probability
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.disfluencies.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.disfluencies
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/recording-quality/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How good is the recording?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How good is the recording?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.enhance.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.enhance
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.scene_quality.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.scene_quality
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.frame_metrics.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.frame_metrics
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.above_background.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.above_background
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.background_level.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.background_level
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.qc.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.qc
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.check_rules.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.check_rules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/emotion-and-affect/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What emotion or affect is expressed?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What emotion or affect is expressed?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.classify.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.classify
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.vocal_affect.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.vocal_affect
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.face_landmarks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_landmarks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.facial_affect.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.facial_affect
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.classify.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.classify
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.valence.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.valence
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.membership.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.membership
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/events-in-video/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What is in the video, and when do events happen?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_8" id="__nav_2_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_8_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What is in the video, and when do events happen?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.standardize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.standardize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.localize_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.localize_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.sample_frames.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.sample_frames
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.describe_scene.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.describe_scene
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.gaze.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.gaze
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.track.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.track
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.kinematics.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.kinematics
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.match_boxes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.match_boxes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.track_people.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.track_people
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.face_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.face_boxes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_boxes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.body_pose.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.body_pose
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/multimodal.demux.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  multimodal.demux
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.merge_windows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.merge_windows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_9" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/private-information/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What private information is present, and how is it removed?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_9" id="__nav_2_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_9_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_9">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What private information is present, and how is it removed?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.redact.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.redact
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.mask_spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.mask_spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.unwritten_speech.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.unwritten_speech
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.pii_spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.pii_spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.decide.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.decide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.judge_masking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.judge_masking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.pii_patterns.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.pii_patterns
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_10" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/preparing-recordings/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How do I prepare, cut and combine recordings for analysis?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_10" id="__nav_2_10_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_10_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_10">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How do I prepare, cut and combine recordings for analysis?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.augment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.augment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.reverberate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.reverberate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.normalize_loudness.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.normalize_loudness
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.tiles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.tiles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.resample.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.resample
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.pad.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.pad
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.concatenate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.concatenate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.stack.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.stack
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.mix.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mix
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.channels.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.channels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.mask_by_label.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mask_by_label
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.filter.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.filter
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.rescale.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.rescale
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.crop.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.crop
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.place.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.place
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.windows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.windows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.segment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.segment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.select_rows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.select_rows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.not_requested.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.not_requested
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.summarize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.summarize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.changes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.changes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.synchronize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.synchronize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.impute.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.impute
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.regularize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.regularize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.detect_peaks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.detect_peaks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.event_rhythm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.event_rhythm
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_11" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/evaluating-models/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How well does a model do on my data?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_11" id="__nav_2_11_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_11_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_11">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How well does a model do on my data?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.wer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.mer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.mer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.wil.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wil
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.wip.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wip
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.cer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.der.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.der
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.eer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.eer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.span_f1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.span_f1
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.interval_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.interval_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.event_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.event_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.box_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.box_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.pose_similarity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.pose_similarity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.tracking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.tracking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.resample_error.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.resample_error
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.cca.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cca
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.cka.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cka
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../pipelines.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Comparisons
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../comparisons.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../runs_on.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runs on
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../dev/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./datasets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./evaluation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Evaluation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./executors.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Executors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./librispeech_example.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Librispeech example
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Models
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="models.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Models
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#default-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Default models
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#refused-by-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Refused by default
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./plans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Plans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./profiles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Profiles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./runs.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runs
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./status.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Status
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Python modules
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5_10">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Python modules
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../senselab.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  senselab
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation/conditions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.conditions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation/delong.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.delong
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation/holm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.holm
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/draft.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/draft/clips.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.clips
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/draft/mask_all.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.mask_all
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/draft/masked_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.masked_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/draft/speech_pii.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.speech_pii
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/draft/voice_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.voice_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/localize_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.localize_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/speech_pii.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.speech_pii
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/sweep_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.sweep_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipelines/voice_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.voice_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#default-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Default models
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#refused-by-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Refused by default
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+  
+                  
+
+
+<h1 id="models">Models<a class="headerlink" href="#models" title="Link to this section">&para;</a></h1>
+<p><span class="badge badge-2x">available in 2.x</span></p>
+<p>The packaged catalogue. A model is a catalogue entry, data and not code: a hub id, a URL or a file of a package, the
+commit or sha256 its weights are loaded at, the tasks and backends that serve it, and its license record. Every load
+passes the commit or checks the sha256. Check a model's terms before using it on clinical or commercial work; a gated
+model needs its terms accepted on the hub.</p>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Model</th>
+<th>Name</th>
+<th>Revision</th>
+<th>Tasks</th>
+<th>Backends</th>
+<th>Default for</th>
+<th>License</th>
+<th>Commercial use</th>
+<th>Runs by default</th>
+<th>Copyleft</th>
+<th>Gated</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Model" role="cell"><code>openai/whisper-large-v3-turbo</code></td>
+<td data-label="Name" role="cell"><code>WhisperLargeV3Turbo</code></td>
+<td data-label="Revision" role="cell"><code>41f01f3fe87f</code></td>
+<td data-label="Tasks" role="cell">audio.speech_to_text</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">audio.speech_to_text</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>nyralabs/CrisperWhisper2.0_turbo</code></td>
+<td data-label="Name" role="cell"><code>CrisperWhisper2Turbo</code></td>
+<td data-label="Revision" role="cell"><code>de0369c8a680</code></td>
+<td data-label="Tasks" role="cell">audio.speech_to_text</td>
+<td data-label="Backends" role="cell">crisperwhisper</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-nyra-health-non-commercial-research</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-no">no</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: non-commercial</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>pyannote/speaker-diarization-community-1</code></td>
+<td data-label="Name" role="cell"><code>PyannoteCommunity1</code></td>
+<td data-label="Revision" role="cell"><code>3533c8cf8e36</code></td>
+<td data-label="Tasks" role="cell">audio.diarize</td>
+<td data-label="Backends" role="cell">pyannote</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">CC-BY-4.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">yes</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>speechbrain/spkrec-ecapa-voxceleb</code></td>
+<td data-label="Name" role="cell"><code>ECAPA</code></td>
+<td data-label="Revision" role="cell"><code>0f99f2d0ebe8</code></td>
+<td data-label="Tasks" role="cell">audio.embeddings</td>
+<td data-label="Backends" role="cell">speechbrain</td>
+<td data-label="Default for" role="cell">audio.embeddings</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>facebook/wav2vec2-base</code></td>
+<td data-label="Name" role="cell"><code>Wav2Vec2Base</code></td>
+<td data-label="Revision" role="cell"><code>0b5b8e868dd8</code></td>
+<td data-label="Tasks" role="cell">audio.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>openai/whisper-large-v3</code></td>
+<td data-label="Name" role="cell"><code>WhisperLargeV3</code></td>
+<td data-label="Revision" role="cell"><code>06f233fe06e7</code></td>
+<td data-label="Tasks" role="cell">audio.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>MIT/ast-finetuned-audioset-10-10-0.4593</code></td>
+<td data-label="Name" role="cell"><code>AST</code></td>
+<td data-label="Revision" role="cell"><code>f826b80d2822</code></td>
+<td data-label="Tasks" role="cell">audio.classify</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">audio.classify</td>
+<td data-label="License" role="cell">BSD-3-Clause</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>superb/wav2vec2-base-superb-er</code></td>
+<td data-label="Name" role="cell"><code>Wav2Vec2Emotion</code></td>
+<td data-label="Revision" role="cell"><code>441a7599c3b2</code></td>
+<td data-label="Tasks" role="cell">audio.classify</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0; its card names the training data IEMOCAP, whose release form allows internal research only and no commercial use (<a href="https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf">https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes</code></td>
+<td data-label="Name" role="cell"><code>OdysseyWavLM</code></td>
+<td data-label="Revision" role="cell"><code>00d0e12ba9bf</code></td>
+<td data-label="Tasks" role="cell">audio.vocal_affect</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">audio.vocal_affect</td>
+<td data-label="License" role="cell">MIT; its card names the training data MSP-Podcast, whose academic license allows internal non-commercial research only (<a href="https://lab-msp.com/MSP/publications/Busso-FDPDTUA-MSP-Podcast-v4.pdf">https://lab-msp.com/MSP/publications/Busso-FDPDTUA-MSP-Podcast-v4.pdf</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>cardiffnlp/twitter-roberta-base-sentiment-latest</code></td>
+<td data-label="Name" role="cell"><code>TwitterRoBERTaSentiment</code></td>
+<td data-label="Revision" role="cell"><code>3216a57f2a0d</code></td>
+<td data-label="Tasks" role="cell">text.classify</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">text.classify</td>
+<td data-label="License" role="cell">CC-BY-4.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>j-hartmann/emotion-english-distilroberta-base</code></td>
+<td data-label="Name" role="cell"><code>EmotionDistilRoBERTa</code></td>
+<td data-label="Revision" role="cell"><code>0e1cd914e3d4</code></td>
+<td data-label="Tasks" role="cell">text.classify</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-none-stated</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-unknown">unknown</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>google/embeddinggemma-2</code></td>
+<td data-label="Name" role="cell"><code>EmbeddingGemma2</code></td>
+<td data-label="Revision" role="cell"><code>f9972ac22e69</code></td>
+<td data-label="Tasks" role="cell">text.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">text.embeddings</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>ibm-granite/granite-embedding-small-english-r2</code></td>
+<td data-label="Name" role="cell"><code>GraniteEmbeddingSmallR2</code></td>
+<td data-label="Revision" role="cell"><code>2ab6fa8ea2d6</code></td>
+<td data-label="Tasks" role="cell">text.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>sentence-transformers/all-MiniLM-L6-v2</code></td>
+<td data-label="Name" role="cell"><code>AllMiniLML6V2</code></td>
+<td data-label="Revision" role="cell"><code>1110a243fdf4</code></td>
+<td data-label="Tasks" role="cell">text.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0; its card names among the training data MS MARCO, whose terms allow non-commercial research only (<a href="https://microsoft.github.io/msmarco/">https://microsoft.github.io/msmarco/</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-Embedding-0.6B</code></td>
+<td data-label="Name" role="cell"><code>Qwen3Embedding0_6B</code></td>
+<td data-label="Revision" role="cell"><code>97b0c614be4d</code></td>
+<td data-label="Tasks" role="cell">text.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0; its paper (arXiv 2506.05176, Table 6) lists MS MARCO among the training data, whose terms allow non-commercial research only (<a href="https://microsoft.github.io/msmarco/">https://microsoft.github.io/msmarco/</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>microsoft/harrier-oss-v1-270m</code></td>
+<td data-label="Name" role="cell"><code>Harrier270M</code></td>
+<td data-label="Revision" role="cell"><code>31de22b67391</code></td>
+<td data-label="Tasks" role="cell">text.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">MIT; the MTEB leaderboard (<a href="https://huggingface.co/spaces/mteb/leaderboard">https://huggingface.co/spaces/mteb/leaderboard</a>, 2027-01-02) lists MS MARCO among its training data, whose terms allow non-commercial research only (<a href="https://microsoft.github.io/msmarco/">https://microsoft.github.io/msmarco/</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>jh4574/yamnet</code></td>
+<td data-label="Name" role="cell"><code>YAMNet</code></td>
+<td data-label="Revision" role="cell"><code>da4cc123b28e</code></td>
+<td data-label="Tasks" role="cell">audio.classify</td>
+<td data-label="Backends" role="cell">yamnet</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>speechbrain/sepformer-wham16k-enhancement</code></td>
+<td data-label="Name" role="cell"><code>SepFormer</code></td>
+<td data-label="Revision" role="cell"><code>90b3c5c3ffe3</code></td>
+<td data-label="Tasks" role="cell">audio.enhance</td>
+<td data-label="Backends" role="cell">sepformer</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0; its card names the training data WHAM!, which has non-commercial terms (CC BY-NC 4.0, <a href="http://wham.whisper.ai/">http://wham.whisper.ai/</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>alibabasglab/FRCRN_SE_16K</code></td>
+<td data-label="Name" role="cell"><code>FRCRN</code></td>
+<td data-label="Revision" role="cell"><code>3766e6a64b0d</code></td>
+<td data-label="Tasks" role="cell">audio.enhance</td>
+<td data-label="Backends" role="cell">clearvoice</td>
+<td data-label="Default for" role="cell">audio.enhance</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>alibabasglab/MossFormer2_SS_16K</code></td>
+<td data-label="Name" role="cell"><code>MossFormer2</code></td>
+<td data-label="Revision" role="cell"><code>407cb030cd66</code></td>
+<td data-label="Tasks" role="cell">audio.separate</td>
+<td data-label="Backends" role="cell">clearvoice</td>
+<td data-label="Default for" role="cell">audio.separate</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>pyannote/brouhaha</code></td>
+<td data-label="Name" role="cell"><code>Brouhaha</code></td>
+<td data-label="Revision" role="cell"><code>c93c9b537732</code></td>
+<td data-label="Tasks" role="cell">audio.scene_quality</td>
+<td data-label="Backends" role="cell">brouhaha</td>
+<td data-label="Default for" role="cell">audio.scene_quality</td>
+<td data-label="License" role="cell">LicenseRef-openrail</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-unknown">unknown</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">yes</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>maai-kyoto/vap_en_kyoto</code></td>
+<td data-label="Name" role="cell"><code>VAPEnglish</code></td>
+<td data-label="Revision" role="cell"><code>8450d1d8bba9</code></td>
+<td data-label="Tasks" role="cell">audio.turn_taking</td>
+<td data-label="Backends" role="cell">maai</td>
+<td data-label="Default for" role="cell">audio.turn_taking</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>maai-kyoto/vap_bc_en</code></td>
+<td data-label="Name" role="cell">-</td>
+<td data-label="Revision" role="cell"><code>3ff203ce14de</code></td>
+<td data-label="Tasks" role="cell"></td>
+<td data-label="Backends" role="cell">audio.turn_taking/maai (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt</code></td>
+<td data-label="Name" role="cell">-</td>
+<td data-label="Revision" role="cell"><code>d0f474de968c</code></td>
+<td data-label="Tasks" role="cell"></td>
+<td data-label="Backends" role="cell">audio.turn_taking/maai (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-none-stated</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-unknown">unknown</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt</code></td>
+<td data-label="Name" role="cell">-</td>
+<td data-label="Revision" role="cell"><code>b9aeaeb67343</code></td>
+<td data-label="Tasks" role="cell"></td>
+<td data-label="Backends" role="cell">audio.voice_features/praat (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>nvidia/diar_sortformer_4spk-v1</code></td>
+<td data-label="Name" role="cell"><code>SortformerV1</code></td>
+<td data-label="Revision" role="cell"><code>2617bffbd820</code></td>
+<td data-label="Tasks" role="cell">audio.diarize</td>
+<td data-label="Backends" role="cell">sortformer</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">CC-BY-NC-4.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-no">no</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: non-commercial</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>nvidia/diar_streaming_sortformer_4spk-v2</code></td>
+<td data-label="Name" role="cell"><code>StreamingSortformerV2</code></td>
+<td data-label="Revision" role="cell"><code>84edd514b8ef</code></td>
+<td data-label="Tasks" role="cell">audio.diarize</td>
+<td data-label="Backends" role="cell">sortformer</td>
+<td data-label="Default for" role="cell">audio.diarize</td>
+<td data-label="License" role="cell">CC-BY-4.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>nvidia/canary-qwen-2.5b</code></td>
+<td data-label="Name" role="cell"><code>CanaryQwen</code></td>
+<td data-label="Revision" role="cell"><code>b1469e1bba1c</code></td>
+<td data-label="Tasks" role="cell">audio.speech_to_text</td>
+<td data-label="Backends" role="cell">canary-qwen</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">CC-BY-4.0 AND Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-1.7B</code></td>
+<td data-label="Name" role="cell">-</td>
+<td data-label="Revision" role="cell"><code>70d244cc86cc</code></td>
+<td data-label="Tasks" role="cell"></td>
+<td data-label="Backends" role="cell">audio.speech_to_text/canary-qwen (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>google/gemma-4-31B-it-qat-w4a16-ct</code></td>
+<td data-label="Name" role="cell"><code>Gemma4_31B</code></td>
+<td data-label="Revision" role="cell"><code>52f3f65bc7a0</code></td>
+<td data-label="Tasks" role="cell">text.pii_spans, text.dialogue_acts, text.judge_masking</td>
+<td data-label="Backends" role="cell">transformers, vllm</td>
+<td data-label="Default for" role="cell">text.pii_spans, text.judge_masking</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Cloudflare/clairic</code></td>
+<td data-label="Name" role="cell"><code>Clairic</code></td>
+<td data-label="Revision" role="cell"><code>2c161be5cc71</code></td>
+<td data-label="Tasks" role="cell">text.pii_spans</td>
+<td data-label="Backends" role="cell">clairic</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Cloudflare/clairic-flash</code></td>
+<td data-label="Name" role="cell"><code>ClairicFlash</code></td>
+<td data-label="Revision" role="cell"><code>36ad68b99956</code></td>
+<td data-label="Tasks" role="cell">text.pii_spans</td>
+<td data-label="Backends" role="cell">clairic-flash</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>nvidia/gliner-PII</code></td>
+<td data-label="Name" role="cell"><code>GLiNERPII</code></td>
+<td data-label="Revision" role="cell"><code>bd23e8ef4425</code></td>
+<td data-label="Tasks" role="cell">text.pii_spans</td>
+<td data-label="Backends" role="cell">gliner</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-NVIDIA-Open-Model-License</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl</code></td>
+<td data-label="Name" role="cell"><code>SpacyEnglish</code></td>
+<td data-label="Revision" role="cell"><code>1932429db727</code></td>
+<td data-label="Tasks" role="cell">text.syntax</td>
+<td data-label="Backends" role="cell">spacy</td>
+<td data-label="Default for" role="cell">text.syntax</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>stanfordnlp/stanza-en</code></td>
+<td data-label="Name" role="cell"><code>StanzaEnglish</code></td>
+<td data-label="Revision" role="cell"><code>3485d1dd0184</code></td>
+<td data-label="Tasks" role="cell">text.syntax</td>
+<td data-label="Backends" role="cell">stanza</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0; its training data has non-commercial terms. Stanza's combined English models are trained on the UD treebanks EWT (CC BY-SA 4.0), GUM (CC BY-NC-SA 4.0), GUMReddit (CC BY 4.0), PUD (CC BY-SA 3.0), and Pronouns (CC BY-SA 4.0) (<a href="https://stanfordnlp.github.io/stanza/combined_models.html">https://stanfordnlp.github.io/stanza/combined_models.html</a>), and its word vectors, <code>pretrain/conll17.pt</code>, are those of the CoNLL 2017 shared task, released under CC BY-NC-SA 4.0 (<a href="http://hdl.handle.net/11234/1-1989">http://hdl.handle.net/11234/1-1989</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Cloudflare/clef</code></td>
+<td data-label="Name" role="cell"><code>Clef</code></td>
+<td data-label="Revision" role="cell"><code>171287b25710</code></td>
+<td data-label="Tasks" role="cell">text.decide, text.judge_masking</td>
+<td data-label="Backends" role="cell">clef</td>
+<td data-label="Default for" role="cell">text.decide</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Cloudflare/clef-flash</code></td>
+<td data-label="Name" role="cell"><code>ClefFlash</code></td>
+<td data-label="Revision" role="cell"><code>22b755079813</code></td>
+<td data-label="Tasks" role="cell">text.decide</td>
+<td data-label="Backends" role="cell">clef-flash</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-ASR-1.7B</code></td>
+<td data-label="Name" role="cell"><code>Qwen3ASR</code></td>
+<td data-label="Revision" role="cell"><code>7278e1e70fe2</code></td>
+<td data-label="Tasks" role="cell">audio.speech_to_text</td>
+<td data-label="Backends" role="cell">qwen-asr</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>drivendata/pasketti-word</code></td>
+<td data-label="Name" role="cell"><code>PaskettiWord</code></td>
+<td data-label="Revision" role="cell"><code>775664756834</code></td>
+<td data-label="Tasks" role="cell">audio.speech_to_text</td>
+<td data-label="Backends" role="cell">qwen-asr</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-bigcode-openrail-m</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-unknown">unknown</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>nagisa==0.2.11/nagisa/data/nagisa_v001.model</code></td>
+<td data-label="Name" role="cell">-</td>
+<td data-label="Revision" role="cell"><code>9db9abc06a92</code></td>
+<td data-label="Tasks" role="cell"></td>
+<td data-label="Backends" role="cell">audio.speech_to_text/qwen-asr (companion), audio.align/qwen-aligner (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-ForcedAligner-0.6B</code></td>
+<td data-label="Name" role="cell"><code>Qwen3ForcedAligner</code></td>
+<td data-label="Revision" role="cell"><code>c7cbfc2048c4</code></td>
+<td data-label="Tasks" role="cell">audio.align</td>
+<td data-label="Backends" role="cell">qwen-aligner, audio.speech_to_text/qwen-asr (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>facebook/mms-1b-all</code></td>
+<td data-label="Name" role="cell"><code>MMS</code></td>
+<td data-label="Revision" role="cell"><code>3d33597edbda</code></td>
+<td data-label="Tasks" role="cell">audio.align</td>
+<td data-label="Backends" role="cell">mms</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">CC-BY-NC-4.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-no">no</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: non-commercial</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>drivendata/pasketti-phonetic</code></td>
+<td data-label="Name" role="cell"><code>PaskettiPhonetic</code></td>
+<td data-label="Revision" role="cell"><code>675dfe392a2a</code></td>
+<td data-label="Tasks" role="cell">audio.align</td>
+<td data-label="Backends" role="cell">pasketti-phonetic</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-bigcode-openrail-m</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-unknown">unknown</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>facebook/sam3</code></td>
+<td data-label="Name" role="cell"><code>SAM3</code></td>
+<td data-label="Revision" role="cell"><code>3c879f39826c</code></td>
+<td data-label="Tasks" role="cell">video.track_people</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">video.track_people</td>
+<td data-label="License" role="cell">LicenseRef-SAM</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">weak</td>
+<td data-label="Gated" role="cell">yes</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>facebook/vjepa2-vitl-fpc64-256</code></td>
+<td data-label="Name" role="cell"><code>VJEPA2Large</code></td>
+<td data-label="Revision" role="cell"><code>b3c1679b7c34</code></td>
+<td data-label="Tasks" role="cell">video.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">video.embeddings</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>facebook/vjepa2-vitg-fpc64-256</code></td>
+<td data-label="Name" role="cell"><code>VJEPA2Giant</code></td>
+<td data-label="Revision" role="cell"><code>875c192b7b70</code></td>
+<td data-label="Tasks" role="cell">video.embeddings</td>
+<td data-label="Backends" role="cell">transformers</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-Omni-30B-A3B-Instruct</code></td>
+<td data-label="Name" role="cell"><code>Qwen3Omni</code></td>
+<td data-label="Revision" role="cell"><code>26291f793822</code></td>
+<td data-label="Tasks" role="cell">video.localize_events</td>
+<td data-label="Backends" role="cell">vllm</td>
+<td data-label="Default for" role="cell">video.localize_events</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>meta-models/Muse-Glimmer-1.5-30B</code></td>
+<td data-label="Name" role="cell"><code>MuseGlimmer1_5</code></td>
+<td data-label="Revision" role="cell"><code>4bc2b4050e6e</code></td>
+<td data-label="Tasks" role="cell">video.localize_events, text.judge_masking</td>
+<td data-label="Backends" role="cell">glimmer</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-VL-4B-Instruct</code></td>
+<td data-label="Name" role="cell"><code>Qwen3VL_4B</code></td>
+<td data-label="Revision" role="cell"><code>ebb281ec70b0</code></td>
+<td data-label="Tasks" role="cell">video.describe_scene</td>
+<td data-label="Backends" role="cell">transformers, vllm</td>
+<td data-label="Default for" role="cell">video.describe_scene</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>metrika-labs/FaceDetector-medium</code></td>
+<td data-label="Name" role="cell"><code>MetrikaFaceDetector</code></td>
+<td data-label="Revision" role="cell"><code>c5daea0ecaa3</code></td>
+<td data-label="Tasks" role="cell">video.face_boxes</td>
+<td data-label="Backends" role="cell">metrika, video.facial_affect/emotieff (companion)</td>
+<td data-label="Default for" role="cell">video.face_boxes</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>akhaliq/RetinaFace-R50</code></td>
+<td data-label="Name" role="cell"><code>RetinaFace</code></td>
+<td data-label="Revision" role="cell"><code>4d828b4f30bb</code></td>
+<td data-label="Tasks" role="cell">video.face_boxes</td>
+<td data-label="Backends" role="cell">retinaface</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-none-stated; nobody states terms for these weights, and they were trained on WIDER FACE, whose page (<a href="http://shuoyang1213.me/WIDERFACE/">http://shuoyang1213.me/WIDERFACE/</a>) says "Creative Common License (cc by-nc-nd)"</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-unknown">unknown</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range</code></td>
+<td data-label="Name" role="cell"><code>BlazeFace</code></td>
+<td data-label="Revision" role="cell"><code>6bc74b6a1469</code></td>
+<td data-label="Tasks" role="cell">video.face_boxes</td>
+<td data-label="Backends" role="cell">mediapipe</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>litert-community/MediaPipe-FaceLandmarker</code></td>
+<td data-label="Name" role="cell"><code>MediaPipeFaceLandmarker</code></td>
+<td data-label="Revision" role="cell"><code>cfb66f449dc5</code></td>
+<td data-label="Tasks" role="cell">video.face_landmarks</td>
+<td data-label="Backends" role="cell">mediapipe</td>
+<td data-label="Default for" role="cell">video.face_landmarks</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite</code></td>
+<td data-label="Name" role="cell"><code>MoveNet</code></td>
+<td data-label="Revision" role="cell"><code>41641538679e</code></td>
+<td data-label="Tasks" role="cell">video.body_pose</td>
+<td data-label="Backends" role="cell">movenet</td>
+<td data-label="Default for" role="cell">video.body_pose</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>litert-community/MediaPipe-PoseLandmarker-Heavy</code></td>
+<td data-label="Name" role="cell"><code>MediaPipePose</code></td>
+<td data-label="Revision" role="cell"><code>8a9deee6a176</code></td>
+<td data-label="Tasks" role="cell">video.body_pose</td>
+<td data-label="Backends" role="cell">mediapipe</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>Tau-J/RTMPose</code></td>
+<td data-label="Name" role="cell"><code>RTMW</code></td>
+<td data-label="Revision" role="cell"><code>cd4d7095f5cf</code></td>
+<td data-label="Tasks" role="cell">video.body_pose</td>
+<td data-label="Backends" role="cell">rtmw</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0; the file is named for its training data, Cocktail14, which holds COCO-WholeBody, whose terms allow research and non-commercial use only (<a href="https://github.com/jin-s13/COCO-WholeBody">https://github.com/jin-s13/COCO-WholeBody</a>)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalface_default.xml</code></td>
+<td data-label="Name" role="cell">-</td>
+<td data-label="Revision" role="cell"><code>0f7d4527844e</code></td>
+<td data-label="Tasks" role="cell"></td>
+<td data-label="Backends" role="cell">video.tiles/opencv (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-Intel-OpenCV</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>opencv/face_recognition_sface</code></td>
+<td data-label="Name" role="cell"><code>SFace</code></td>
+<td data-label="Revision" role="cell"><code>3d7082438a6e</code></td>
+<td data-label="Tasks" role="cell">video.face_embeddings</td>
+<td data-label="Backends" role="cell">sface</td>
+<td data-label="Default for" role="cell">video.face_embeddings</td>
+<td data-label="License" role="cell">Apache-2.0; its card points to the authors' repository, whose training data has non-commercial terms</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>opencv/face_detection_yunet</code></td>
+<td data-label="Name" role="cell"><code>YuNet</code></td>
+<td data-label="Revision" role="cell"><code>3cc26e7f1014</code></td>
+<td data-label="Tasks" role="cell">video.face_boxes</td>
+<td data-label="Backends" role="cell">yunet, video.face_embeddings/sface (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">MIT; its card points for the training to <a href="https://github.com/ShiqiYu/libfacedetection.train">https://github.com/ShiqiYu/libfacedetection.train</a>, which trains on WIDER FACE, a data set with non-commercial terms (CC BY-NC-ND 4.0 by the notice of py-feat/retinaface_r34)</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>py-feat/face_multitask_v2</code></td>
+<td data-label="Name" role="cell"><code>PyFeat</code></td>
+<td data-label="Revision" role="cell"><code>d710b6f48edf</code></td>
+<td data-label="Tasks" role="cell">video.facial_affect</td>
+<td data-label="Backends" role="cell">pyfeat</td>
+<td data-label="Default for" role="cell">video.facial_affect</td>
+<td data-label="License" role="cell">LicenseRef-py-feat-research-only</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-no">no</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: non-commercial</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx</code></td>
+<td data-label="Name" role="cell"><code>EmotiEffLib</code></td>
+<td data-label="Revision" role="cell"><code>c43e056ad388</code></td>
+<td data-label="Tasks" role="cell">video.facial_affect</td>
+<td data-label="Backends" role="cell">emotieff</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">Apache-2.0; the repository states Apache-2.0, but the weights were trained on AffectNet, whose agreement (<a href="http://mohammadmahoor.com/pages/databases/affectnet/">http://mohammadmahoor.com/pages/databases/affectnet/</a>) allows non-commercial research only, and on VGGFace2</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>py-feat/retinaface_r34</code></td>
+<td data-label="Name" role="cell">-</td>
+<td data-label="Revision" role="cell"><code>15191e03665f</code></td>
+<td data-label="Tasks" role="cell"></td>
+<td data-label="Backends" role="cell">video.facial_affect/pyfeat (companion)</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-py-feat-retinaface-notice</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-unknown">unknown</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: unknown</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>AlexXu811/whisper-child-adult</code></td>
+<td data-label="Name" role="cell"><code>WhisperChildAdult</code></td>
+<td data-label="Revision" role="cell"><code>a23d286fdd71</code></td>
+<td data-label="Tasks" role="cell">audio.speaker_roles</td>
+<td data-label="Backends" role="cell">whisper-child-adult</td>
+<td data-label="Default for" role="cell">audio.speaker_roles</td>
+<td data-label="License" role="cell">CC-BY-SA-4.0</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">strong</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>coml/VTC-2</code></td>
+<td data-label="Name" role="cell"><code>VTC2</code></td>
+<td data-label="Revision" role="cell"><code>91167f6103c1</code></td>
+<td data-label="Tasks" role="cell">audio.speaker_roles</td>
+<td data-label="Backends" role="cell">vtc</td>
+<td data-label="Default for" role="cell">-</td>
+<td data-label="License" role="cell">LicenseRef-none-stated AND LicenseRef-BabyHuBERT-1.0; it states no license of its own, and is built on BabyHuBERT, whose license, <a href="https://osf.io/b79v4">https://osf.io/b79v4</a>, binds what is built on it. That license forbids commercial use and surveillance. It says that the model was not designed or validated for clinical use, such as diagnosis, and asks you to write to its ethics body about such use, and about screening or profiling children</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-no">no</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-no">no: non-commercial</span></td>
+<td data-label="Copyleft" role="cell">strong</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>https://raw.githubusercontent.com/Junhua-Liao/LR-ASD/1b6dcd2d8fc2895683de6508ec6294ec47d388ca/weight/pretrain_AVA.model</code></td>
+<td data-label="Name" role="cell"><code>LRASD</code></td>
+<td data-label="Revision" role="cell"><code>85e6c77fc981</code></td>
+<td data-label="Tasks" role="cell">video.active_speaker</td>
+<td data-label="Backends" role="cell">lr-asd</td>
+<td data-label="Default for" role="cell">video.active_speaker</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+<tr role="row">
+<td data-label="Model" role="cell"><code>https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad.onnx</code></td>
+<td data-label="Name" role="cell"><code>SileroVAD</code></td>
+<td data-label="Revision" role="cell"><code>f6f4407b41e0</code></td>
+<td data-label="Tasks" role="cell">audio.speech_probability</td>
+<td data-label="Backends" role="cell">silero</td>
+<td data-label="Default for" role="cell">audio.speech_probability</td>
+<td data-label="License" role="cell">MIT</td>
+<td data-label="Commercial use" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Runs by default" role="cell"><span class="answer answer-yes">yes</span></td>
+<td data-label="Copyleft" role="cell">none</td>
+<td data-label="Gated" role="cell">no</td>
+</tr>
+</tbody>
+</table>
+<h2 id="default-models">Default models<a class="headerlink" href="#default-models" title="Link to this section">&para;</a></h2>
+<p>A default model is chosen because most people can use it, not for best performance. <a href="../../../concepts.html#default-models">How to choose another</a>. "GPU" says whether the tool runs on an NVIDIA GPU
+only. How long the others take on a CPU was not measured for each.</p>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Tool</th>
+<th>Model</th>
+<th>Why</th>
+<th>Sign-up</th>
+<th>GPU</th>
+<th>Refused until you accept the terms</th>
+<th>Compared</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.speech_to_text</code></td>
+<td data-label="Model" role="cell"><code>openai/whisper-large-v3-turbo</code></td>
+<td data-label="Why" role="cell">Its license is MIT, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.diarize</code></td>
+<td data-label="Model" role="cell"><code>nvidia/diar_streaming_sortformer_4spk-v2</code></td>
+<td data-label="Why" role="cell">Its license is CC-BY-4.0, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU. <code>pyannote/speaker-diarization-community-1</code> tells apart more than four speakers and takes a known number of speakers, so name it for more than four speakers or when you know how many there are.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.embeddings</code></td>
+<td data-label="Model" role="cell"><code>speechbrain/spkrec-ecapa-voxceleb</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0, it needs no sign-up, and it runs on a CPU, an NVIDIA GPU, or an Apple GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.classify</code></td>
+<td data-label="Model" role="cell"><code>MIT/ast-finetuned-audioset-10-10-0.4593</code></td>
+<td data-label="Why" role="cell">Its license is BSD-3-Clause, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.enhance</code></td>
+<td data-label="Model" role="cell"><code>alibabasglab/FRCRN_SE_16K</code></td>
+<td data-label="Why" role="cell">Its card gives Apache-2.0 and it needs no sign-up; <code>speechbrain/sepformer-wham16k-enhancement</code> was trained on data with non-commercial terms. The two have not been compared.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.separate</code></td>
+<td data-label="Model" role="cell"><code>alibabasglab/MossFormer2_SS_16K</code></td>
+<td data-label="Why" role="cell">Its card gives Apache-2.0 and it needs no sign-up; no other model here does this task.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.scene_quality</code></td>
+<td data-label="Model" role="cell"><code>pyannote/brouhaha</code></td>
+<td data-label="Why" role="cell">Its license is OpenRAIL, which sets conditions on use; no other model here does this task.</td>
+<td data-label="Sign-up" role="cell">yes</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell"><code>pyannote/brouhaha</code></td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.speech_probability</code></td>
+<td data-label="Model" role="cell"><code>https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad.onnx</code></td>
+<td data-label="Why" role="cell">Its license is MIT, it needs no sign-up, and it runs on a CPU; no other model here does this task.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>text.pii_spans</code></td>
+<td data-label="Model" role="cell"><code>google/gemma-4-31B-it-qat-w4a16-ct</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0 and it needs no sign-up; no other model here runs without an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">yes</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.speaker_roles</code></td>
+<td data-label="Model" role="cell"><code>AlexXu811/whisper-child-adult</code></td>
+<td data-label="Why" role="cell">Its license, CC-BY-SA-4.0, allows commercial use, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.vocal_affect</code></td>
+<td data-label="Model" role="cell"><code>3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes</code></td>
+<td data-label="Why" role="cell">Its card gives MIT and it needs no sign-up, but its training data has non-commercial terms; no other model here does this task.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell"><code>3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes</code></td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>audio.turn_taking</code></td>
+<td data-label="Model" role="cell"><code>maai-kyoto/vap_en_kyoto</code></td>
+<td data-label="Why" role="cell">Its license is MIT and it needs no sign-up, but the speech encoder it loads has no stated license; no other model here does this task.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell"><code>https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt</code></td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.embeddings</code></td>
+<td data-label="Model" role="cell"><code>facebook/vjepa2-vitl-fpc64-256</code></td>
+<td data-label="Why" role="cell">Its license is MIT, it needs no sign-up, it is the smaller of the two models here, and it runs on a CPU or an NVIDIA GPU; its speed on a CPU was not measured.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.localize_events</code></td>
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-Omni-30B-A3B-Instruct</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0 and it needs no sign-up; no other model here runs without an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">yes</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">More accurate where it was measured: <code>meta-models/Muse-Glimmer-1.5-30B</code>, which found 32 to 39 of 59 event starts within a second in four runs, against 19 for the default, but made up 12 to 19 answers, against 3, in 24 short public videos (<a href="https://github.com/sensein/senselab/pull/996">source</a>).</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.describe_scene</code></td>
+<td data-label="Model" role="cell"><code>Qwen/Qwen3-VL-4B-Instruct</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0, it needs no sign-up, and its <code>transformers</code> backend runs on a CPU, an NVIDIA GPU, or an Apple GPU; its speed and memory on a CPU were not measured.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.face_landmarks</code></td>
+<td data-label="Model" role="cell"><code>litert-community/MediaPipe-FaceLandmarker</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0, it needs no sign-up, and it runs on a CPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.track_people</code></td>
+<td data-label="Model" role="cell"><code>facebook/sam3</code></td>
+<td data-label="Why" role="cell">Its license, the SAM License, allows commercial use with conditions on what it is used for; no other model here does this task. <code>video.face_boxes</code> with <code>video.track</code> follows faces without a sign-up or a GPU.</td>
+<td data-label="Sign-up" role="cell">yes</td>
+<td data-label="GPU" role="cell">yes</td>
+<td data-label="Refused until you accept the terms" role="cell"><code>facebook/sam3</code></td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.face_embeddings</code></td>
+<td data-label="Model" role="cell"><code>opencv/face_recognition_sface</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0 and it needs no sign-up, but its training data and the face finder it loads have unclear terms; no other model here does this task.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell"><code>opencv/face_recognition_sface</code>, <code>opencv/face_detection_yunet</code></td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.face_boxes</code></td>
+<td data-label="Model" role="cell"><code>metrika-labs/FaceDetector-medium</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">More accurate where it was measured: <code>akhaliq/RetinaFace-R50</code>, which found 97 % of the faces under 32 pixels high, against 77 % for the default, and 99 % of the larger ones, against 94 %, at 5 wrong boxes in 100 pictures of COCO, and is refused until you accept its terms (<a href="https://github.com/sensein/senselab/discussions/1278">source</a>).</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.body_pose</code></td>
+<td data-label="Model" role="cell"><code>https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0, it needs no sign-up (the file is fetched from Kaggle), and it runs on a CPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">More accurate where it was measured: <code>Tau-J/RTMPose</code>, which came closer to the labels of 500 upright people of COCO (OKS 0.919 against 0.811), and is refused until you accept its terms (<a href="https://github.com/sensein/senselab/discussions/1327">source</a>).</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.facial_affect</code></td>
+<td data-label="Model" role="cell"><code>py-feat/face_multitask_v2</code></td>
+<td data-label="Why" role="cell">Its license allows noncommercial research only, though it needs no sign-up; no other model here gives action units, head pose, and gaze.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell"><code>py-feat/face_multitask_v2</code>, <code>py-feat/retinaface_r34</code></td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>video.active_speaker</code></td>
+<td data-label="Model" role="cell"><code>https://raw.githubusercontent.com/Junhua-Liao/LR-ASD/1b6dcd2d8fc2895683de6508ec6294ec47d388ca/weight/pretrain_AVA.model</code></td>
+<td data-label="Why" role="cell">Its license is MIT, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU; no other model here does this task.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>text.classify</code></td>
+<td data-label="Model" role="cell"><code>cardiffnlp/twitter-roberta-base-sentiment-latest</code></td>
+<td data-label="Why" role="cell">Its license, CC-BY-4.0, asks you to name the source, it needs no sign-up, and it reads English on a CPU or an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>text.embeddings</code></td>
+<td data-label="Model" role="cell"><code>google/embeddinggemma-2</code></td>
+<td data-label="Why" role="cell">Apache-2.0 and no sign-up; 67.5 English v2 and 60.5 multilingual v2 on the MTEB leaderboard (<a href="https://huggingface.co/spaces/mteb/leaderboard">https://huggingface.co/spaces/mteb/leaderboard</a>, 2027-01-02, written text). Its authors describe the training data only broadly, so its sources are unknown, and say deployments must follow the Gemma Prohibited Use Policy. senselab has not evaluated it.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>text.decide</code></td>
+<td data-label="Model" role="cell"><code>Cloudflare/clef</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0 and it needs no sign-up; <code>Cloudflare/clef-flash</code> needs an NVIDIA GPU too, so no other model here runs without one.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">yes</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>text.judge_masking</code></td>
+<td data-label="Model" role="cell"><code>google/gemma-4-31B-it-qat-w4a16-ct</code></td>
+<td data-label="Why" role="cell">Its license is Apache-2.0 and it needs no sign-up; no other model here does this task without an NVIDIA GPU.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">yes</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+<tr role="row">
+<td data-label="Tool" role="cell"><code>text.syntax</code></td>
+<td data-label="Model" role="cell"><code>https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl</code></td>
+<td data-label="Why" role="cell">Its license is MIT, it needs no sign-up, and it runs on a CPU; the other model here has training data for non-commercial use only.</td>
+<td data-label="Sign-up" role="cell">no</td>
+<td data-label="GPU" role="cell">no</td>
+<td data-label="Refused until you accept the terms" role="cell">no</td>
+<td data-label="Compared" role="cell">No more accurate model is recorded here.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="refused-by-default">Refused by default<a class="headerlink" href="#refused-by-default" title="Link to this section">&para;</a></h2>
+<p>These models and tools ship with senselab, and a run that uses one is refused until you allow it
+(<a href="../../../concepts.html#licenses">Licenses</a> says why). The line allows it for what follows; the same <code>config=</code>
+allows it for one <code>sl.run</code>. A backend that uses two of them needs both names in one line, which the refusal gives.</p>
+<table data-cards="" role="table">
+<thead>
+<tr role="row">
+<th>Model or tool</th>
+<th>Used by</th>
+<th>Class</th>
+<th>License</th>
+<th>To allow it</th>
+</tr>
+</thead>
+<tbody>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>nyralabs/CrisperWhisper2.0_turbo</code></td>
+<td data-label="Used by" role="cell">audio.speech_to_text/crisperwhisper</td>
+<td data-label="Class" role="cell">non-commercial</td>
+<td data-label="License" role="cell">LicenseRef-nyra-health-non-commercial-research; nyralabs/CrisperWhisper2.0_turbo README.md at de0369c8a68025b7f6e86387b6eb5a3b369787c8 (license_name nyra-health-non-commercial-research)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"nyralabs/CrisperWhisper2.0_turbo"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>superb/wav2vec2-base-superb-er</code></td>
+<td data-label="Used by" role="cell">audio.classify/transformers</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; its card names the training data IEMOCAP, whose release form allows internal research only and no commercial use (<a href="https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf">https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"superb/wav2vec2-base-superb-er"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes</code></td>
+<td data-label="Used by" role="cell">audio.vocal_affect/transformers</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">MIT; its card names the training data MSP-Podcast, whose academic license allows internal non-commercial research only (<a href="https://lab-msp.com/MSP/publications/Busso-FDPDTUA-MSP-Podcast-v4.pdf">https://lab-msp.com/MSP/publications/Busso-FDPDTUA-MSP-Podcast-v4.pdf</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>j-hartmann/emotion-english-distilroberta-base</code></td>
+<td data-label="Used by" role="cell">text.classify/transformers</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-none-stated; j-hartmann/emotion-english-distilroberta-base README.md at 0e1cd914e3d46199ed785853e12b57304e04178b (states no license; the repository ships no license file)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"j-hartmann/emotion-english-distilroberta-base"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>sentence-transformers/all-MiniLM-L6-v2</code></td>
+<td data-label="Used by" role="cell">text.embeddings/transformers</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; its card names among the training data MS MARCO, whose terms allow non-commercial research only (<a href="https://microsoft.github.io/msmarco/">https://microsoft.github.io/msmarco/</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>Qwen/Qwen3-Embedding-0.6B</code></td>
+<td data-label="Used by" role="cell">text.embeddings/transformers</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; its paper (arXiv 2506.05176, Table 6) lists MS MARCO among the training data, whose terms allow non-commercial research only (<a href="https://microsoft.github.io/msmarco/">https://microsoft.github.io/msmarco/</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"Qwen/Qwen3-Embedding-0.6B"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>microsoft/harrier-oss-v1-270m</code></td>
+<td data-label="Used by" role="cell">text.embeddings/transformers</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">MIT; the MTEB leaderboard (<a href="https://huggingface.co/spaces/mteb/leaderboard">https://huggingface.co/spaces/mteb/leaderboard</a>, 2027-01-02) lists MS MARCO among its training data, whose terms allow non-commercial research only (<a href="https://microsoft.github.io/msmarco/">https://microsoft.github.io/msmarco/</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"microsoft/harrier-oss-v1-270m"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>speechbrain/sepformer-wham16k-enhancement</code></td>
+<td data-label="Used by" role="cell">audio.enhance/sepformer</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; its card names the training data WHAM!, which has non-commercial terms (CC BY-NC 4.0, <a href="http://wham.whisper.ai/">http://wham.whisper.ai/</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"speechbrain/sepformer-wham16k-enhancement"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>pyannote/brouhaha</code></td>
+<td data-label="Used by" role="cell">audio.scene_quality/brouhaha</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-openrail; pyannote/brouhaha README.md at c93c9b537732dd50c28c0366c73f560c3a7aeb02 (license openrail)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"pyannote/brouhaha"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt</code></td>
+<td data-label="Used by" role="cell">audio.turn_taking/maai</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-none-stated; the README of <a href="https://github.com/facebookresearch/libri-light">https://github.com/facebookresearch/libri-light</a>, which gives the MIT license to the code and states none for the weights</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>nvidia/diar_sortformer_4spk-v1</code></td>
+<td data-label="Used by" role="cell">audio.diarize/sortformer</td>
+<td data-label="Class" role="cell">non-commercial</td>
+<td data-label="License" role="cell">CC-BY-NC-4.0; nvidia/diar_sortformer_4spk-v1 README.md at 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996 (license cc-by-nc-4.0)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"nvidia/diar_sortformer_4spk-v1"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>nvidia/gliner-PII</code></td>
+<td data-label="Used by" role="cell">text.pii_spans/gliner</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-NVIDIA-Open-Model-License; nvidia/gliner-PII README.md at bd23e8ef4425fd04e34c5204ab49ffaa706eae79 (license_name nvidia-open-model-license), and the NVIDIA Open Model License Agreement of 2025-10-24 at <a href="https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/">https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/</a></td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"nvidia/gliner-PII"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>stanfordnlp/stanza-en</code></td>
+<td data-label="Used by" role="cell">text.syntax/stanza</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; its training data has non-commercial terms. Stanza's combined English models are trained on the UD treebanks EWT (CC BY-SA 4.0), GUM (CC BY-NC-SA 4.0), GUMReddit (CC BY 4.0), PUD (CC BY-SA 3.0), and Pronouns (CC BY-SA 4.0) (<a href="https://stanfordnlp.github.io/stanza/combined_models.html">https://stanfordnlp.github.io/stanza/combined_models.html</a>), and its word vectors, <code>pretrain/conll17.pt</code>, are those of the CoNLL 2017 shared task, released under CC BY-NC-SA 4.0 (<a href="http://hdl.handle.net/11234/1-1989">http://hdl.handle.net/11234/1-1989</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"stanfordnlp/stanza-en"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>drivendata/pasketti-word</code></td>
+<td data-label="Used by" role="cell">audio.speech_to_text/qwen-asr</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-bigcode-openrail-m; drivendata/pasketti-word README.md at 7756647568342982e5f9777f1c34fdcd5fa59866 (license bigcode-openrail-m; the repository ships no license file)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"drivendata/pasketti-word"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>facebook/mms-1b-all</code></td>
+<td data-label="Used by" role="cell">audio.align/mms</td>
+<td data-label="Class" role="cell">non-commercial</td>
+<td data-label="License" role="cell">CC-BY-NC-4.0; facebook/mms-1b-all README.md at 3d33597edbdaaba14a8e858e2c8caa76e3cec0cd (license cc-by-nc-4.0; the repository ships no license file)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/mms-1b-all"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>drivendata/pasketti-phonetic</code></td>
+<td data-label="Used by" role="cell">audio.align/pasketti-phonetic</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-bigcode-openrail-m; drivendata/pasketti-phonetic README.md at 675dfe392a2af7050f1374eeab4458cb1f003b3e (license bigcode-openrail-m; the repository ships no license file)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"drivendata/pasketti-phonetic"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>facebook/sam3</code></td>
+<td data-label="Used by" role="cell">video.track_people/transformers</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-SAM; facebook/sam3 LICENSE at 3c879f39826c281e95690f02c7821c4de09afae7 (license other)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>akhaliq/RetinaFace-R50</code></td>
+<td data-label="Used by" role="cell">video.face_boxes/retinaface</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-none-stated; nobody states terms for these weights, and they were trained on WIDER FACE, whose page (<a href="http://shuoyang1213.me/WIDERFACE/">http://shuoyang1213.me/WIDERFACE/</a>) says "Creative Common License (cc by-nc-nd)"</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"akhaliq/RetinaFace-R50"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>Tau-J/RTMPose</code></td>
+<td data-label="Used by" role="cell">video.body_pose/rtmw</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; the file is named for its training data, Cocktail14, which holds COCO-WholeBody, whose terms allow research and non-commercial use only (<a href="https://github.com/jin-s13/COCO-WholeBody">https://github.com/jin-s13/COCO-WholeBody</a>)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"Tau-J/RTMPose"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>opencv/face_recognition_sface</code></td>
+<td data-label="Used by" role="cell">video.face_embeddings/sface</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; its card points to the authors' repository, whose training data has non-commercial terms</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"opencv/face_recognition_sface"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>opencv/face_detection_yunet</code></td>
+<td data-label="Used by" role="cell">video.face_boxes/yunet, video.face_embeddings/sface</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">MIT; its card points for the training to <a href="https://github.com/ShiqiYu/libfacedetection.train">https://github.com/ShiqiYu/libfacedetection.train</a>, which trains on WIDER FACE, a data set with non-commercial terms (CC BY-NC-ND 4.0 by the notice of py-feat/retinaface_r34)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"opencv/face_detection_yunet"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>py-feat/face_multitask_v2</code></td>
+<td data-label="Used by" role="cell">video.facial_affect/pyfeat</td>
+<td data-label="Class" role="cell">non-commercial</td>
+<td data-label="License" role="cell">LicenseRef-py-feat-research-only; py-feat/face_multitask_v2 LICENSE at d710b6f48edfed379ba422953ee2f123e250e698 (noncommercial research; README license other, license_name research-only)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"py-feat/face_multitask_v2"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx</code></td>
+<td data-label="Used by" role="cell">video.facial_affect/emotieff</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">Apache-2.0; the repository states Apache-2.0, but the weights were trained on AffectNet, whose agreement (<a href="http://mohammadmahoor.com/pages/databases/affectnet/">http://mohammadmahoor.com/pages/databases/affectnet/</a>) allows non-commercial research only, and on VGGFace2</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>py-feat/retinaface_r34</code></td>
+<td data-label="Used by" role="cell">video.facial_affect/pyfeat</td>
+<td data-label="Class" role="cell">unknown</td>
+<td data-label="License" role="cell">LicenseRef-py-feat-retinaface-notice; py-feat/retinaface_r34 LICENSE-NOTICE.md at 15191e03665fbf49e7610a1aee8d643f8a9119ca (README license mit, which the notice says does not establish every permission of the checkpoint; it was trained on WIDER FACE, whose terms the notice gives as CC BY-NC-ND)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"py-feat/retinaface_r34"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>coml/VTC-2</code></td>
+<td data-label="Used by" role="cell">audio.speaker_roles/vtc</td>
+<td data-label="Class" role="cell">non-commercial</td>
+<td data-label="License" role="cell">LicenseRef-none-stated AND LicenseRef-BabyHuBERT-1.0; it states no license of its own, and is built on BabyHuBERT, whose license, <a href="https://osf.io/b79v4">https://osf.io/b79v4</a>, binds what is built on it. That license forbids commercial use and surveillance. It says that the model was not designed or validated for clinical use, such as diagnosis, and asks you to write to its ethics body about such use, and about screening or profiling children</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"coml/VTC-2"})))</code></td>
+</tr>
+<tr role="row">
+<td data-label="Model or tool" role="cell"><code>opensmile</code> (a tool)</td>
+<td data-label="Used by" role="cell">audio.voice_features/opensmile</td>
+<td data-label="Class" role="cell">non-commercial</td>
+<td data-label="License" role="cell">opensmile (LicenseRef-audEERING-Research, opensmile 2.6.0 manual)</td>
+<td data-label="To allow it" role="cell"><code>sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"opensmile"})))</code></td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="./librispeech_example.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Librispeech example">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Librispeech example
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="./plans.html" class="md-footer__link md-footer__link--next" aria-label="Next: Plans">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Plans
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      senselab 2.x is a draft with no release yet. <a href="https://sensein.group/senselab/">Docs of senselab 1.x</a>. <a href="https://github.com/sensein/senselab">Source and issues on GitHub</a>.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../../..","features":["content.code.copy","navigation.footer","navigation.indexes","navigation.path","navigation.tabs","navigation.top","search.highlight","toc.follow"],"redirect":null,"search":"../../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+  
+  
+      <script src="../../../assets/javascripts/bundle.3509a7a6.min.js"></script>
+      
+      
+    
+
+  </body>
+</html>

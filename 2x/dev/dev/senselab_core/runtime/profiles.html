@@ -1,0 +1,7539 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="What senselab can tell you about recordings of people, and how to run it.">
+      
+      
+      
+        <link rel="canonical" href="https://sensein.group/senselab/2x/dev/dev/senselab_core/runtime/profiles.html">
+      
+      
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/logo.svg">
+      <meta name="generator" content="zensical-0.1.8">
+    
+    
+      
+        <title>senselab_core.runtime.profiles - senselab 2.x (draft)</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../../assets/stylesheets/modern/main.537d608f.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/senselab.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+        <aside class="md-banner">
+          <div class="md-banner__inner md-grid md-typeset">
+            
+            
+  <strong>Draft of senselab 2.x: no release yet.</strong>
+  Pages and tools can still change. For the released version, see the
+  <a href="https://sensein.group/senselab/">docs of senselab 1.x</a>.
+
+          </div>
+          
+        </aside>
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="senselab 2.x (draft)" class="md-header__button md-logo" aria-label="senselab 2.x (draft)" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="senselab 2.x (draft)">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            senselab 2.x (draft)
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              senselab_core.runtime.profiles
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Follow the system"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Follow the system" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../index.html" class="md-tabs__link">
+          
+  
+  Start
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../tasks.html" class="md-tabs__link">
+          
+  
+  Tasks
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../pipelines.html" class="md-tabs__link">
+        
+  
+  Pipelines
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../comparisons.html" class="md-tabs__link">
+          
+  
+  Comparisons
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../index.html" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="senselab 2.x (draft)" class="md-nav__button md-logo" aria-label="senselab 2.x (draft)" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="senselab 2.x (draft)">
+
+    </a>
+    senselab 2.x (draft)
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Start
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_1">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Start
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../install.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../quickstart.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quick start
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../concepts.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../network.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What senselab sends and downloads
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../sharing_errors.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Asking for help without sending your data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../from_1x.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Coming from senselab 1.x
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tasks
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Tasks
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  All tasks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/who-is-speaking-and-when/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Who is speaking, and when?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Who is speaking, and when?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.diarize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.diarize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speaker_enrollment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_enrollment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speaker_similarity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_similarity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.embedding_mean.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embedding_mean
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.embedding_centre.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.embedding_centre
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.separate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.separate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speaker_roles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speaker_roles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.backchannels.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.backchannels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.turn_taking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.turn_taking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.turn_taking_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.turn_taking_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.active_speaker.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.active_speaker
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.turns.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.turns
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.group_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.group_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.reduce.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.reduce
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.select_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.select_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.floor_transfers.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.floor_transfers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.overlaps.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.overlaps
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/what-was-said/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What was said, and when?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What was said, and when?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speech_to_text.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speech_to_text
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.align.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.align
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.word_consensus.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.word_consensus
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.dialogue_acts.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.dialogue_acts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.turn_markers.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.turn_markers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.syntax.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.syntax
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.asr_agreement.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.asr_agreement
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.expected_words.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.expected_words
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/how-the-voice-sounds/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How does the voice sound: pitch, loudness, voice quality, breathiness?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How does the voice sound: pitch, loudness, voice quality, breathiness?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.voice_features.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.voice_features
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.envelope.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.envelope
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.spectrum.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spectrum
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.spectrogram.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spectrogram
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.mel_filter_bank.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mel_filter_bank
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.track_movement.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.track_movement
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.synchrony.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.synchrony
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.loudness.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.loudness
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.entrainment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.entrainment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/speech-rate-and-pauses/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How is the speech produced: rate, pauses, articulation?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How is the speech produced: rate, pauses, articulation?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.speech_probability.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.speech_probability
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.disfluencies.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.disfluencies
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/recording-quality/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How good is the recording?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How good is the recording?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.enhance.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.enhance
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.scene_quality.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.scene_quality
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.frame_metrics.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.frame_metrics
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.above_background.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.above_background
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.background_level.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.background_level
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.qc.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.qc
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.check_rules.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.check_rules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/emotion-and-affect/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What emotion or affect is expressed?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What emotion or affect is expressed?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.classify.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.classify
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.vocal_affect.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.vocal_affect
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.face_landmarks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_landmarks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.facial_affect.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.facial_affect
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.classify.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.classify
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.valence.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.valence
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/labels.membership.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  labels.membership
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/events-in-video/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What is in the video, and when do events happen?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_8" id="__nav_2_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_8_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What is in the video, and when do events happen?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.standardize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.standardize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.localize_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.localize_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.sample_frames.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.sample_frames
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.describe_scene.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.describe_scene
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.gaze.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.gaze
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.track.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.track
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.kinematics.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.kinematics
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.match_boxes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.match_boxes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.track_people.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.track_people
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.face_embeddings.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_embeddings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.face_boxes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.face_boxes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.body_pose.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.body_pose
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/multimodal.demux.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  multimodal.demux
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.merge_windows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.merge_windows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_9" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/private-information/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What private information is present, and how is it removed?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_9" id="__nav_2_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_9_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_9">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  What private information is present, and how is it removed?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.redact.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.redact
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.mask_spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.mask_spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.unwritten_speech.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.unwritten_speech
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.pii_spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.pii_spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.decide.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.decide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.judge_masking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.judge_masking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/text.pii_patterns.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  text.pii_patterns
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_10" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/preparing-recordings/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How do I prepare, cut and combine recordings for analysis?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_10" id="__nav_2_10_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_10_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_10">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How do I prepare, cut and combine recordings for analysis?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.augment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.augment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.reverberate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.reverberate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/audio.normalize_loudness.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  audio.normalize_loudness
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/video.tiles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  video.tiles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.resample.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.resample
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.pad.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.pad
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.concatenate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.concatenate
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.stack.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.stack
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.mix.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mix
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.channels.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.channels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.mask_by_label.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.mask_by_label
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.filter.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.filter
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.rescale.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.rescale
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.crop.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.crop
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.place.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.place
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.windows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.windows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.segment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.segment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.select_rows.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.select_rows
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.not_requested.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.not_requested
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.spans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.spans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.summarize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.summarize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.changes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.changes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.synchronize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.synchronize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.impute.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.impute
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.regularize.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.regularize
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.detect_peaks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.detect_peaks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/signal.event_rhythm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  signal.event_rhythm
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_11" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../questions/evaluating-models/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How well does a model do on my data?
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_11" id="__nav_2_11_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_11_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_11">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How well does a model do on my data?
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.wer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.mer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.mer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.wil.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wil
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.wip.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.wip
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.cer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.der.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.der
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.eer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.eer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.span_f1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.span_f1
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.interval_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.interval_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.event_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.event_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.box_detection.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.box_detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.pose_similarity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.pose_similarity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.tracking.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.tracking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.resample_error.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.resample_error
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.cca.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cca
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../tasks/metrics.cka.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  metrics.cka
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../pipelines.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Comparisons
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../comparisons.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../runs_on.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runs on
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/datasets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/evaluation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Evaluation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/executors.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Executors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/librispeech_example.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Librispeech example
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/models.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Models
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/plans.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Plans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/profiles.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Profiles
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/runs.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runs
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference/status.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Status
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Python modules
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5_10">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Python modules
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  senselab
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/evaluation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/evaluation/conditions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.conditions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/evaluation/delong.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.delong
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/evaluation/holm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  evaluation.holm
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/draft.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/draft/clips.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.clips
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/draft/mask_all.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.mask_all
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/draft/masked_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.masked_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/draft/speech_pii.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.speech_pii
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/draft/voice_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.draft.voice_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/localize_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.localize_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/speech_pii.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.speech_pii
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/sweep_events.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.sweep_events
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/pipelines/voice_activity.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  pipelines.voice_activity
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/senselab/reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#DEFAULT_PROFILE" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>DEFAULT_PROFILE</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ENV_BUILDS_BEFORE_READY" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ENV_BUILDS_BEFORE_READY</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#UnknownProfileKey" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>UnknownProfileKey</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#UnlistedSource" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>UnlistedSource</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#NoBackend" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>NoBackend</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#NoDevice" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>NoDevice</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#DeviceTooSmall" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>DeviceTooSmall</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ProfileFormatRetired" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ProfileFormatRetired</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ProfileFormatRetired">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ProfileFormatRetired.__init__" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ProfileFormatRetired</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ProfileFormatRetired.found" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>found</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#UnfilledProfile" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>UnfilledProfile</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="UnfilledProfile">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#UnfilledProfile.__init__" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>UnfilledProfile</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#IncompleteProfile" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>IncompleteProfile</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="IncompleteProfile">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#IncompleteProfile.__init__" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>IncompleteProfile</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#WrittenFormsGiven" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>WrittenFormsGiven</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="WrittenFormsGiven">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#WrittenFormsGiven.__init__" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>WrittenFormsGiven</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#WrittenFormsGiven.source" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>source</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#QosCapTooSmall" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>QosCapTooSmall</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="QosCapTooSmall">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#QosCapTooSmall.__init__" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>QosCapTooSmall</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#Envs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>Envs</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Envs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#Envs.server_start_margin_s" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>server_start_margin_s</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#Envs.torch_index" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>torch_index</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ExecutionProfile" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ExecutionProfile</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ExecutionProfile">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.format" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>format</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.name" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>name</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.stack_preferences" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>stack_preferences</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.devices" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>devices</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.env_roots" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>env_roots</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.envs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>envs</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.model_sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>model_sources</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.retry" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>retry</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.network" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>network</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.resource_classes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>resource_classes</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.substrate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>substrate</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.pool" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>pool</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.sizing" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>sizing</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.calibration" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>calibration</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.lease" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>lease</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.faults" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>faults</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.timeouts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>timeouts</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.services" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>services</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.supervisor" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>supervisor</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.store" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>store</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.vllm" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>vllm</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.worker" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>worker</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.written" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>written</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.check_qos_cap" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>check_qos_cap</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.packaged" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>packaged</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.load" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>load</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.identity_digest" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>identity_digest</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.probe_s" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>probe_s</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.peer_wait_s" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>peer_wait_s</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.resolve_s" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>resolve_s</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.env_root" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>env_root</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ExecutionProfile.check_source" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>check_source</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#packaged_profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>packaged_profiles</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#resource_class" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>resource_class</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cpu_fallback" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>cpu_fallback</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#resolve_execution" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>resolve_execution</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+  
+                  
+
+
+<h1 id="senselab_coreruntimeprofiles"><code>senselab_core.runtime.profiles</code><a class="headerlink" href="#senselab_coreruntimeprofiles" title="Link to this section">&para;</a></h1>
+<p>The execution profile (<code>execution-profile@9</code>) and <code>resolve_execution</code>, which places a task call under it.</p>
+<p>A profile holds stack preferences per task, device preference, env roots, the torch index override, the model-source
+allowlist, the model-cache budget, the retry policy, the network policy, the resource classes, the substrate, the
+pool, calibration, job leases, fault budgets, worker timeouts and service settings. <code>ExecutionProfile.load</code> reads a
+packaged profile (<code>laptop</code>, <code>slurm</code>) or a user's file through <code>layers.load_profile</code>, with a mapping or YAML file merged
+over it. A profile is recorded with each result through <code>canonical_digest</code> and never reaches a key.</p>
+<h2 id="DEFAULT_PROFILE"><code>DEFAULT_PROFILE</code><a class="headerlink" href="#DEFAULT_PROFILE" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">DEFAULT_PROFILE</span> = <span class="default_value">&#39;laptop&#39;</span>
+
+</div>
+</div>
+
+<h2 id="ENV_BUILDS_BEFORE_READY"><code>ENV_BUILDS_BEFORE_READY</code><a class="headerlink" href="#ENV_BUILDS_BEFORE_READY" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">ENV_BUILDS_BEFORE_READY</span><span class="annotation">: Final</span> = <span class="default_value">2</span>
+
+</div>
+</div>
+
+<h2 id="UnknownProfileKey"><code>UnknownProfileKey</code><a class="headerlink" href="#UnknownProfileKey" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L65-L66">source</a>
+
+    <span class="def">class</span>
+    <span class="name">UnknownProfileKey</span><wbr>(<span class="base">builtins.ValueError</span>, <span class="base"><a href="../kernel/refused.html#Refused">senselab_core.kernel.refused.Refused</a></span>):
+
+</div>
+<div class="docstring"><p>A profile key that the format does not define.</p>
+</div>
+</div>
+
+<h2 id="UnlistedSource"><code>UnlistedSource</code><a class="headerlink" href="#UnlistedSource" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L69-L70">source</a>
+
+    <span class="def">class</span>
+    <span class="name">UnlistedSource</span><wbr>(<span class="base">builtins.ValueError</span>):
+
+</div>
+<div class="docstring"><p>A model whose hub organisation is not in the profile's allowlist.</p>
+</div>
+</div>
+
+<h2 id="NoBackend"><code>NoBackend</code><a class="headerlink" href="#NoBackend" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L73-L74">source</a>
+
+    <span class="def">class</span>
+    <span class="name">NoBackend</span><wbr>(<span class="base">builtins.LookupError</span>):
+
+</div>
+<div class="docstring"><p>No declared backend serves the task and model under the profile's stack preferences.</p>
+</div>
+</div>
+
+<h2 id="NoDevice"><code>NoDevice</code><a class="headerlink" href="#NoDevice" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L77-L78">source</a>
+
+    <span class="def">class</span>
+    <span class="name">NoDevice</span><wbr>(<span class="base">builtins.RuntimeError</span>):
+
+</div>
+<div class="docstring"><p>The chosen backend runs on no device that the profile lists and the node has.</p>
+</div>
+</div>
+
+<h2 id="DeviceTooSmall"><code>DeviceTooSmall</code><a class="headerlink" href="#DeviceTooSmall" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L81-L82">source</a>
+
+    <span class="def">class</span>
+    <span class="name">DeviceTooSmall</span><wbr>(<span class="base"><a href="#NoDevice">NoDevice</a></span>):
+
+</div>
+<div class="docstring"><p>The chosen backend declares more device memory than any card of the node has.</p>
+</div>
+</div>
+
+<h2 id="ProfileFormatRetired"><code>ProfileFormatRetired</code><a class="headerlink" href="#ProfileFormatRetired" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L111-L121">source</a>
+
+    <span class="def">class</span>
+    <span class="name">ProfileFormatRetired</span><wbr>(<span class="base">builtins.ValueError</span>, <span class="base"><a href="../kernel/refused.html#Refused">senselab_core.kernel.refused.Refused</a></span>):
+
+</div>
+<div class="docstring"><p>A profile in a retired format; it is rewritten as <code>execution-profile@9.1</code>.</p>
+</div>
+</div>
+
+<h3 id="ProfileFormatRetired.__init__"><code>ProfileFormatRetired</code><a class="headerlink" href="#ProfileFormatRetired.__init__" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L114-L121">source</a>
+
+        <span class="name">ProfileFormatRetired</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">found</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+
+</div>
+<div class="docstring"><p>Name the declared format, and what to change for a newer major.</p>
+</div>
+</div>
+
+<h3 id="ProfileFormatRetired.found"><code>found</code><a class="headerlink" href="#ProfileFormatRetired.found" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">found</span>
+
+</div>
+</div>
+
+<h2 id="UnfilledProfile"><code>UnfilledProfile</code><a class="headerlink" href="#UnfilledProfile" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L124-L134">source</a>
+
+    <span class="def">class</span>
+    <span class="name">UnfilledProfile</span><wbr>(<span class="base">builtins.ValueError</span>, <span class="base"><a href="../kernel/refused.html#Refused">senselab_core.kernel.refused.Refused</a></span>):
+
+</div>
+<div class="docstring"><p>A profile that still holds <code>&lt;fill: ...&gt;</code> placeholders, which a user's own values replace.</p>
+</div>
+</div>
+
+<h3 id="UnfilledProfile.__init__"><code>UnfilledProfile</code><a class="headerlink" href="#UnfilledProfile.__init__" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L127-L134">source</a>
+
+        <span class="name">UnfilledProfile</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">name</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">unfilled</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span></span>)</span>
+
+</div>
+<div class="docstring"><p>Name the profile and each unfilled key with what goes there.</p>
+</div>
+</div>
+
+<h2 id="IncompleteProfile"><code>IncompleteProfile</code><a class="headerlink" href="#IncompleteProfile" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L137-L147">source</a>
+
+    <span class="def">class</span>
+    <span class="name">IncompleteProfile</span><wbr>(<span class="base">builtins.ValueError</span>, <span class="base"><a href="../kernel/refused.html#Refused">senselab_core.kernel.refused.Refused</a></span>):
+
+</div>
+<div class="docstring"><p>A profile file that omits keys: a file passed as a profile is a whole one.</p>
+</div>
+</div>
+
+<h3 id="IncompleteProfile.__init__"><code>IncompleteProfile</code><a class="headerlink" href="#IncompleteProfile.__init__" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L140-L147">source</a>
+
+        <span class="name">IncompleteProfile</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">source</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">missing</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></span>)</span>
+
+</div>
+<div class="docstring"><p>Name the file and the keys it lacks.</p>
+</div>
+</div>
+
+<h2 id="WrittenFormsGiven"><code>WrittenFormsGiven</code><a class="headerlink" href="#WrittenFormsGiven" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L150-L159">source</a>
+
+    <span class="def">class</span>
+    <span class="name">WrittenFormsGiven</span><wbr>(<span class="base">builtins.ValueError</span>, <span class="base"><a href="../kernel/refused.html#Refused">senselab_core.kernel.refused.Refused</a></span>):
+
+</div>
+<div class="docstring"><p>A profile file or override that holds a <code>written</code> block, which only <code><a href="#ExecutionProfile.load">ExecutionProfile.load</a></code> records.</p>
+</div>
+</div>
+
+<h3 id="WrittenFormsGiven.__init__"><code>WrittenFormsGiven</code><a class="headerlink" href="#WrittenFormsGiven.__init__" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L153-L159">source</a>
+
+        <span class="name">WrittenFormsGiven</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">source</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+
+</div>
+<div class="docstring"><p>Name the profile.</p>
+</div>
+</div>
+
+<h3 id="WrittenFormsGiven.source"><code>source</code><a class="headerlink" href="#WrittenFormsGiven.source" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">source</span>
+
+</div>
+</div>
+
+<h2 id="QosCapTooSmall"><code>QosCapTooSmall</code><a class="headerlink" href="#QosCapTooSmall" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L162-L171">source</a>
+
+    <span class="def">class</span>
+    <span class="name">QosCapTooSmall</span><wbr>(<span class="base">builtins.ValueError</span>):
+
+</div>
+<div class="docstring"><p>A resource class whose workers need more CPUs than the substrate's QOS CPU cap allows at all.</p>
+</div>
+</div>
+
+<h3 id="QosCapTooSmall.__init__"><code>QosCapTooSmall</code><a class="headerlink" href="#QosCapTooSmall.__init__" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L165-L171">source</a>
+
+        <span class="name">QosCapTooSmall</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">resource_class</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">cpus</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">cap</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">node</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+</div>
+<div class="docstring"><p>Name the class, its CPUs per worker, the cap and the node placed there.</p>
+</div>
+</div>
+
+<h2 id="Envs"><code>Envs</code><a class="headerlink" href="#Envs" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L174-L183">source</a>
+
+    <span class="def">class</span>
+    <span class="name">Envs</span><wbr>(<span class="base"><a href="../kernel/_base.html#Frozen">senselab_core.kernel._base.Frozen</a></span>):
+
+</div>
+<div class="docstring"><p>Env settings.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>server_start_margin_s:</strong>  Seconds a waiter on a server start lease waits beyond the start-up timeout.</li>
+<li><strong>torch_index:</strong>  Replaces the probed CUDA wheel index when set.</li>
+</ul>
+</div>
+</div>
+
+<h3 id="Envs.server_start_margin_s"><code>server_start_margin_s</code><a class="headerlink" href="#Envs.server_start_margin_s" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">server_start_margin_s</span><span class="annotation">: Annotated[float, FieldInfo(annotation=NoneType, required=True, metadata=[Gt(gt=0)])]</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="Envs.torch_index"><code>torch_index</code><a class="headerlink" href="#Envs.torch_index" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">torch_index</span><span class="annotation">: Optional[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)]]</span> = <span class="default_value">None</span>
+
+</div>
+</div>
+
+<details class="object">
+<summary>Inherited from its base classes</summary>
+<dl><div><dt><a href="../kernel/_base.html#Frozen">senselab_core.kernel._base.Frozen</a></dt>
+                                <dd id="Envs.digest_excluded" class="variable"><a href="../kernel/_base.html#Frozen.digest_excluded">digest_excluded</a></dd>
+                <dd id="Envs.identity_ignore" class="variable"><a href="../kernel/_base.html#Frozen.identity_ignore">identity_ignore</a></dd>
+                <dd id="Envs.clock_fields" class="variable"><a href="../kernel/_base.html#Frozen.clock_fields">clock_fields</a></dd>
+                <dd id="Envs.read_under" class="function"><a href="../kernel/_base.html#Frozen.read_under">read_under</a></dd>
+                <dd id="Envs.canonical_digest" class="function"><a href="../kernel/_base.html#Frozen.canonical_digest">canonical_digest</a></dd>
+
+            </div></dl>
+</details>
+
+<h2 id="ExecutionProfile"><code>ExecutionProfile</code><a class="headerlink" href="#ExecutionProfile" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight class">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L186-L373">source</a>
+
+    <span class="def">class</span>
+    <span class="name">ExecutionProfile</span><wbr>(<span class="base"><a href="../kernel/formats.html#Formatted">senselab_core.kernel.formats.Formatted</a></span>):
+
+</div>
+<div class="docstring"><p>Where and how calls run on one site.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>name:</strong>  The packaged profile this was loaded from, or the file stem of a user profile.</li>
+<li><strong>stack_preferences:</strong>  Per task, its stacks best first; the name of a backend picks one of several on a stack.</li>
+<li><strong>devices:</strong>  Device kinds best first (<code>cuda</code>, <code>mps</code>, <code>cpu</code>).</li>
+<li><strong>env_roots:</strong>  Per env kind (<code>isolated</code>, <code>server</code>), the directory env trees are built under; <code>~</code> is expanded
+where the root is used.</li>
+<li><strong>envs:</strong>  Env settings.</li>
+<li><strong>model_sources:</strong>  Allowed hub organisations and hosts of URLs, of a call's model and of its backend's companions;
+None allows those of the catalogue entries.</li>
+<li><strong>retry:</strong>  How a transient fault is retried.</li>
+<li><strong>network:</strong>  <code>online</code>, or <code>offline</code> to forbid any fetch.</li>
+<li><strong>resource_classes:</strong>  The worker classes a node is placed on, by name (<code>cpu</code>, <code>gpu:&lt;type&gt;</code>, <code>mps</code>, <code>svc:&lt;id&gt;</code>).</li>
+<li><strong>substrate:</strong>  What starts workers: <code>local</code> processes or <code>slurm</code> jobs.</li>
+<li><strong>pool:</strong>  How pool workers claim and yield, and the quantum ceilings.</li>
+<li><strong>sizing:</strong>  The fractions and targets a unit's batch, quantum and worker count are derived from (<code>size</code>).</li>
+<li><strong>calibration:</strong>  How a unit without a measure is probed, where measures are kept and whose are trusted.</li>
+<li><strong>lease:</strong>  How a lease is kept alive: its stale bound and renewal share, for job and pool leases alike.</li>
+<li><strong>faults:</strong>  The retry budget of each fault class.</li>
+<li><strong>timeouts:</strong>  A worker's load and request timeouts.</li>
+<li><strong>services:</strong>  When an idle service exits.</li>
+<li><strong>supervisor:</strong>  How a supervisor reads a launched process's start time, and reaps.</li>
+<li><strong>store:</strong>  How a result store commits and how a storage root's clock is probed.</li>
+<li><strong>vllm:</strong>  How a <code>vllm serve</code> process is started, polled, asked and stopped.</li>
+<li><strong>worker:</strong>  How a worker client starts and watches its worker subprocess.</li>
+<li><strong>written:</strong>  Each value <code><a href="#ExecutionProfile.load">load</a></code> expanded, by its key path (a JSON list of keys), as <code>(written, expanded)</code> JSON:
+what <code><a href="#ExecutionProfile.identity_digest">identity_digest</a></code> takes in its place, the expanded form as validated. Only <code><a href="#ExecutionProfile.load">load</a></code> records it.</li>
+</ul>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.format"><code>format</code><a class="headerlink" href="#ExecutionProfile.format" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">format</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^[a-z0-9_.-]+@\\d+\\.\\d+$&#39;, ascii_only=None)]</span> = <span class="default_value">&#39;execution-profile@9.1&#39;</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.name"><code>name</code><a class="headerlink" href="#ExecutionProfile.name" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">name</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)]</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.stack_preferences"><code>stack_preferences</code><a class="headerlink" href="#ExecutionProfile.stack_preferences" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">stack_preferences</span><span class="annotation">: Mapping[str, tuple[typing.Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)], ...]]</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.devices"><code>devices</code><a class="headerlink" href="#ExecutionProfile.devices" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">devices</span><span class="annotation">: tuple[typing.Literal[&#39;cuda&#39;, &#39;mps&#39;, &#39;cpu&#39;], ...]</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.env_roots"><code>env_roots</code><a class="headerlink" href="#ExecutionProfile.env_roots" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">env_roots</span><span class="annotation">: Mapping[str, typing.Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)]]</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.envs"><code>envs</code><a class="headerlink" href="#ExecutionProfile.envs" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">envs</span><span class="annotation">: <a href="#Envs">Envs</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.model_sources"><code>model_sources</code><a class="headerlink" href="#ExecutionProfile.model_sources" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">model_sources</span><span class="annotation">: tuple[typing.Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)], ...] | None</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.retry"><code>retry</code><a class="headerlink" href="#ExecutionProfile.retry" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">retry</span><span class="annotation">: <a href="retry.html#RetryPolicy">senselab_core.runtime.retry.RetryPolicy</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.network"><code>network</code><a class="headerlink" href="#ExecutionProfile.network" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">network</span><span class="annotation">: Literal[&#39;online&#39;, &#39;offline&#39;]</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.resource_classes"><code>resource_classes</code><a class="headerlink" href="#ExecutionProfile.resource_classes" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">resource_classes</span><span class="annotation">: Mapping[typing.Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)], <a href="execution_settings.html#ResourceClass">senselab_core.runtime.execution_settings.ResourceClass</a>]</span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.substrate"><code>substrate</code><a class="headerlink" href="#ExecutionProfile.substrate" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">substrate</span><span class="annotation">: <a href="execution_settings.html#SubstrateSpec">senselab_core.runtime.execution_settings.SubstrateSpec</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.pool"><code>pool</code><a class="headerlink" href="#ExecutionProfile.pool" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">pool</span><span class="annotation">: <a href="execution_settings.html#PoolSettings">senselab_core.runtime.execution_settings.PoolSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.sizing"><code>sizing</code><a class="headerlink" href="#ExecutionProfile.sizing" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">sizing</span><span class="annotation">: <a href="execution_settings.html#SizingSettings">senselab_core.runtime.execution_settings.SizingSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.calibration"><code>calibration</code><a class="headerlink" href="#ExecutionProfile.calibration" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">calibration</span><span class="annotation">: <a href="execution_settings.html#CalibrationSettings">senselab_core.runtime.execution_settings.CalibrationSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.lease"><code>lease</code><a class="headerlink" href="#ExecutionProfile.lease" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">lease</span><span class="annotation">: <a href="execution_settings.html#JobLease">senselab_core.runtime.execution_settings.JobLease</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.faults"><code>faults</code><a class="headerlink" href="#ExecutionProfile.faults" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">faults</span><span class="annotation">: <a href="execution_settings.html#FaultBudgets">senselab_core.runtime.execution_settings.FaultBudgets</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.timeouts"><code>timeouts</code><a class="headerlink" href="#ExecutionProfile.timeouts" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">timeouts</span><span class="annotation">: <a href="execution_settings.html#Timeouts">senselab_core.runtime.execution_settings.Timeouts</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.services"><code>services</code><a class="headerlink" href="#ExecutionProfile.services" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">services</span><span class="annotation">: <a href="execution_settings.html#ServiceSettings">senselab_core.runtime.execution_settings.ServiceSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.supervisor"><code>supervisor</code><a class="headerlink" href="#ExecutionProfile.supervisor" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">supervisor</span><span class="annotation">: <a href="execution_settings.html#SupervisorSettings">senselab_core.runtime.execution_settings.SupervisorSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.store"><code>store</code><a class="headerlink" href="#ExecutionProfile.store" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">store</span><span class="annotation">: <a href="execution_settings.html#StoreSettings">senselab_core.runtime.execution_settings.StoreSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.vllm"><code>vllm</code><a class="headerlink" href="#ExecutionProfile.vllm" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">vllm</span><span class="annotation">: <a href="execution_settings.html#VllmSettings">senselab_core.runtime.execution_settings.VllmSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.worker"><code>worker</code><a class="headerlink" href="#ExecutionProfile.worker" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">worker</span><span class="annotation">: <a href="execution_settings.html#WorkerSettings">senselab_core.runtime.execution_settings.WorkerSettings</a></span> = <span class="default_value">PydanticUndefined</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.written"><code>written</code><a class="headerlink" href="#ExecutionProfile.written" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<span class="name">written</span><span class="annotation">: Annotated[Mapping[str, tuple[str, str]], AfterValidator(func=&lt;class &#39;<a href="../kernel/_base.html#FrozenMapping">senselab_core.kernel._base.FrozenMapping</a>&#39;&gt;), PlainSerializer(func=&lt;class &#39;dict&#39;&gt;, return_type=PydanticUndefined, when_used=&#39;always&#39;)]</span> = <span class="default_value">FrozenMapping({})</span>
+
+</div>
+</div>
+
+<h3 id="ExecutionProfile.check_qos_cap"><code>check_qos_cap</code><a class="headerlink" href="#ExecutionProfile.check_qos_cap" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L251-L260">source</a>
+
+        <span class="def">def</span>
+        <span class="name">check_qos_cap</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">placed</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+</div>
+<div class="docstring"><p>Raise <code><a href="#QosCapTooSmall">QosCapTooSmall</a></code> for a placed class whose <code>cpus</code> exceed the substrate's <code>qos_cpu_cap</code>.</p>
+
+<p><code>placed</code> maps each node to the resource class it is placed on; the error names the first such node.</p>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.packaged"><code>packaged</code><a class="headerlink" href="#ExecutionProfile.packaged" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+        <div class="decorator decorator-classmethod">@classmethod</div>
+        <div class="decorator decorator-functools.cache">@functools.cache</div>
+
+        <span class="def">def</span>
+        <span class="name">packaged</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span></span><span class="return-annotation">) -> <span class="n"><a href="#ExecutionProfile">ExecutionProfile</a></span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return the packaged <code>laptop</code> profile, read once: what a component that was given no profile section uses.</p>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.load"><code>load</code><a class="headerlink" href="#ExecutionProfile.load" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L268-L318">source</a>
+        <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">load</span><span class="signature pdoc-code multiline">(<span class="param"> <span class="bp">cls</span>,</span><span class="param"> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span> <span class="o">=</span> <span class="s1">&#39;laptop&#39;</span>,</span><span class="param"> <span class="n">override</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#ExecutionProfile">ExecutionProfile</a></span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return the profile <code>source</code> names with <code>override</code> (a mapping or a YAML file) merged over it.</p>
+
+<p><code>source</code> is a packaged profile (<code>laptop</code>, <code>slurm</code>, or <code>name:version</code>) or a path to a profile file, which may
+<code>extends:</code> another and then states its own <code>name:</code>; the merged mapping must hold a whole profile. Every string
+value of it has its variables expanded (<code>layers.expand_document</code>). A packaged profile's <code><a href="#ExecutionProfile.name">name</a></code> is its own.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>FileNotFoundError:</strong>  <code>source</code> is neither a packaged profile nor a file.</li>
+<li><strong>ExtendsCycle:</strong>  the file's <code>extends:</code> chain comes back to a file it already reads.</li>
+<li><strong>IncompleteProfile:</strong>  the merged mapping lacks keys, as a partial file passed as a profile does.</li>
+<li><strong>ProfileFormatRetired:</strong>  the merged mapping declares a retired format.</li>
+<li><strong>UnfilledProfile:</strong>  a value is still a <code>&lt;fill: ...&gt;</code> placeholder.</li>
+<li><strong>UnknownProfileKey:</strong>  a key of <code>override</code> that the format does not define, naming the closest one.</li>
+<li><strong>layers.UnsetProfileVariable:</strong>  a value names a variable that is unset or empty, with no fallback.</li>
+<li><strong>WrittenFormsGiven:</strong>  the profile or <code>override</code> holds a <code><a href="#ExecutionProfile.written">written</a></code> block, which only the loader records.</li>
+<li><strong>ConfigError:</strong>  the merged mapping is invalid.</li>
+</ul>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.identity_digest"><code>identity_digest</code><a class="headerlink" href="#ExecutionProfile.identity_digest" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L320-L337">source</a>
+
+        <span class="def">def</span>
+        <span class="name">identity_digest</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return the digest of the profile as written: each value <code><a href="#ExecutionProfile.load">load</a></code> expanded counts as its written form.</p>
+
+<p>It is the profile's identity in a plan (<code>PlanPlacement.profile_digest</code>) and the check a resume makes, so two
+hosts whose environments expand a profile's variables differently place and resume under one profile. A
+value changed since <code><a href="#ExecutionProfile.load">load</a></code> (it no longer equals its expansion as read) counts as it is. The digest is the
+<code>value@2</code> digest of the dumped document with the written forms in place, which is not validated again: a
+written form such as <code>${HOOK}</code> need not satisfy its field.</p>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.probe_s"><code>probe_s</code><a class="headerlink" href="#ExecutionProfile.probe_s" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L339-L342">source</a>
+<span class="name">probe_s</span><span class="annotation">: float</span>
+
+</div>
+<div class="docstring"><p>Seconds of warm probe requests a probe may take: <code>sizing.load_share × sizing.target_wall_s</code>.</p>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.peer_wait_s"><code>peer_wait_s</code><a class="headerlink" href="#ExecutionProfile.peer_wait_s" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L344-L347">source</a>
+<span class="name">peer_wait_s</span><span class="annotation">: float</span>
+
+</div>
+<div class="docstring"><p>Seconds a coordinator waits for a peer's probe of the same unit: <code>probe_s + lease.stale_after_s</code>.</p>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.resolve_s"><code>resolve_s</code><a class="headerlink" href="#ExecutionProfile.resolve_s" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight variable">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L349-L352">source</a>
+<span class="name">resolve_s</span><span class="annotation">: float</span>
+
+</div>
+<div class="docstring"><p>Seconds a unit waits for a worker's ready mark: <code>ENV_BUILDS_BEFORE_READY × (stale_after_s + wait_s)</code>.</p>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.env_root"><code>env_root</code><a class="headerlink" href="#ExecutionProfile.env_root" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L354-L360">source</a>
+
+        <span class="def">def</span>
+        <span class="name">env_root</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">kind</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">pathlib</span><span class="o">.</span><span class="n">_local</span><span class="o">.</span><span class="n">Path</span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return the root for env <code>kind</code> (<code>resolve_root</code>); its variables were expanded at load.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>KeyError:</strong>  the profile has no root for <code>kind</code>.</li>
+</ul>
+</div>
+</div>
+
+<h3 id="ExecutionProfile.check_source"><code>check_source</code><a class="headerlink" href="#ExecutionProfile.check_source" title="Link to this section">&para;</a></h3>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L362-L373">source</a>
+
+        <span class="def">def</span>
+        <span class="name">check_source</span><span class="signature pdoc-code multiline">(<span class="param"> <span class="bp">self</span>,</span><span class="param">    <span class="n">ref</span><span class="p">:</span> <span class="n"><a href="../kernel/identity.html#ModelRef">senselab_core.kernel.identity.ModelRef</a></span>,</span><span class="param"> <span class="n">catalogue</span><span class="p">:</span> <span class="n"><a href="catalogue.html#Catalogue">senselab_core.runtime.catalogue.Catalogue</a></span>,</span><span class="param">    <span class="n">says</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">&#39;model&#39;</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+</div>
+<div class="docstring"><p>Raise <code><a href="#UnlistedSource">UnlistedSource</a></code> unless <code>ref</code>'s <code>origin</code> is allowed, if it has one; <code>says</code> starts the error.</p>
+
+<p>The allowlist is <code><a href="#ExecutionProfile.model_sources">model_sources</a></code>, or the <code>sources</code> of <code>catalogue</code> when that is None.</p>
+</div>
+</div>
+
+<details class="object">
+<summary>Inherited from its base classes</summary>
+<dl><div><dt><a href="../kernel/formats.html#Formatted">senselab_core.kernel.formats.Formatted</a></dt>
+                                <dd id="ExecutionProfile.port_value" class="variable"><a href="../kernel/formats.html#Formatted.port_value">port_value</a></dd>
+                <dd id="ExecutionProfile.retired" class="variable"><a href="../kernel/formats.html#Formatted.retired">retired</a></dd>
+
+            </div>
+            <div><dt><a href="../kernel/_base.html#Frozen">senselab_core.kernel._base.Frozen</a></dt>
+                                <dd id="ExecutionProfile.digest_excluded" class="variable"><a href="../kernel/_base.html#Frozen.digest_excluded">digest_excluded</a></dd>
+                <dd id="ExecutionProfile.identity_ignore" class="variable"><a href="../kernel/_base.html#Frozen.identity_ignore">identity_ignore</a></dd>
+                <dd id="ExecutionProfile.clock_fields" class="variable"><a href="../kernel/_base.html#Frozen.clock_fields">clock_fields</a></dd>
+                <dd id="ExecutionProfile.read_under" class="function"><a href="../kernel/_base.html#Frozen.read_under">read_under</a></dd>
+                <dd id="ExecutionProfile.canonical_digest" class="function"><a href="../kernel/_base.html#Frozen.canonical_digest">canonical_digest</a></dd>
+
+            </div></dl>
+</details>
+
+<h2 id="packaged_profiles"><code>packaged_profiles</code><a class="headerlink" href="#packaged_profiles" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L376-L378">source</a>
+
+        <span class="def">def</span>
+        <span class="name">packaged_profiles</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return the names of the packaged profiles, sorted.</p>
+</div>
+</div>
+
+<h2 id="resource_class"><code>resource_class</code><a class="headerlink" href="#resource_class" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L454-L476">source</a>
+
+        <span class="def">def</span>
+        <span class="name">resource_class</span><span class="signature pdoc-code multiline">(<span class="param">   <span class="n">backend</span><span class="p">:</span> <span class="n"><a href="../kernel/declare.html#BackendSpec">senselab_core.kernel.declare.BackendSpec</a></span>,</span><span class="param"> <span class="n">profile</span><span class="p">:</span> <span class="n"><a href="#ExecutionProfile">ExecutionProfile</a></span>,</span><span class="param">  <span class="n">hardware</span><span class="p">:</span> <span class="n"><a href="hardware.html#HardwareInfo">senselab_core.runtime.hardware.HardwareInfo</a></span> <span class="o">|</span> <span class="kc">None</span>,</span><span class="param">   <span class="o">*</span>,</span><span class="param">    <span class="n">need_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n"><a href="execution_settings.html#ResourceClass">senselab_core.runtime.execution_settings.ResourceClass</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return the first resource class of <code>profile</code> that runs <code>backend</code>, by name, or None.</p>
+
+<p>Devices are taken in <code>profile.devices</code> order, then <code>cpu</code> if it is not listed (every host has one), and classes
+in profile order; a class runs the backend when the backend declares its device and, with <code>hardware</code> given, this
+host has that device and the first card <code>CUDA_VISIBLE_DEVICES</code> leaves visible, the one the worker runs on, is of
+that GPU type and has at least <code>need_bytes</code> of memory; None for a need that is not known.
+With <code>hardware</code> None the class is not judged against this host, as when a scheduler places the worker. A server
+backend takes a service class (<code>svc:&lt;id&gt;</code>) that runs it before any other class, so its consumers share one
+registered server; no other backend is placed on a service class.</p>
+</div>
+</div>
+
+<h2 id="cpu_fallback"><code>cpu_fallback</code><a class="headerlink" href="#cpu_fallback" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L479-L501">source</a>
+
+        <span class="def">def</span>
+        <span class="name">cpu_fallback</span><span class="signature pdoc-code multiline">(<span class="param"> <span class="n">backend</span><span class="p">:</span> <span class="n"><a href="../kernel/declare.html#BackendSpec">senselab_core.kernel.declare.BackendSpec</a></span>,</span><span class="param"> <span class="n">profile</span><span class="p">:</span> <span class="n"><a href="#ExecutionProfile">ExecutionProfile</a></span>,</span><span class="param">  <span class="n">hardware</span><span class="p">:</span> <span class="n"><a href="hardware.html#HardwareInfo">senselab_core.runtime.hardware.HardwareInfo</a></span> <span class="o">|</span> <span class="kc">None</span>,</span><span class="param">   <span class="o">*</span>,</span><span class="param">    <span class="n">need_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>,</span><span class="param"> <span class="n">device</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return the memory of the card passed over when <code>device</code> is <code>cpu</code> for want of device memory, else None.</p>
+
+<p>The card is the one placement judges, the first visible one. It was passed over for its memory when it holds less
+than <code>need_bytes</code> and <code><a href="#resource_class">resource_class</a></code> without the need would place <code>backend</code> on an accelerator class.</p>
+</div>
+</div>
+
+<h2 id="resolve_execution"><code>resolve_execution</code><a class="headerlink" href="#resolve_execution" title="Link to this section">&para;</a></h2>
+<div class="object">
+<div class="attr highlight function">
+<a class="source" href="https://github.com/sensein/senselab/blob/980e99a12714bb06b02b502ff5b4e23cced2272f/packages/senselab-core/src/senselab_core/runtime/profiles.py#L541-L602">source</a>
+
+        <span class="def">def</span>
+        <span class="name">resolve_execution</span><span class="signature pdoc-code multiline">(<span class="param">    <span class="n">task</span><span class="p">:</span> <span class="n"><a href="../kernel/declare.html#TaskSpec">senselab_core.kernel.declare.TaskSpec</a></span>,</span><span class="param">  <span class="n">model_entry</span><span class="p">:</span> <span class="n"><a href="catalogue.html#CatalogueEntry">senselab_core.runtime.catalogue.CatalogueEntry</a></span> <span class="o">|</span> <span class="kc">None</span>,</span><span class="param">  <span class="n">profile</span><span class="p">:</span> <span class="n"><a href="#ExecutionProfile">ExecutionProfile</a></span>,</span><span class="param">  <span class="n">hardware</span><span class="p">:</span> <span class="n"><a href="hardware.html#HardwareInfo">senselab_core.runtime.hardware.HardwareInfo</a></span> <span class="o">|</span> <span class="kc">None</span>,</span><span class="param">   <span class="n">registry</span><span class="p">:</span> <span class="n"><a href="../kernel/declare.html#Registry">senselab_core.kernel.declare.Registry</a></span>,</span><span class="param">  <span class="n">catalogue</span><span class="p">:</span> <span class="n"><a href="catalogue.html#Catalogue">senselab_core.runtime.catalogue.Catalogue</a></span>,</span><span class="param">    <span class="n">params_of</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n"><a href="../kernel/declare.html#BackendSpec">senselab_core.kernel.declare.BackendSpec</a></span><span class="p">],</span> <span class="n"><a href="../kernel/declare.html#BackendParams">senselab_core.kernel.declare.BackendParams</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param"> <span class="n">given</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="keys.html#Placement">senselab_core.runtime.keys.Placement</a></span>:</span></span>
+
+</div>
+<div class="docstring"><p>Return where <code>task</code> runs under <code>profile</code>: backend (hence stack and env), resource class, device and partition.</p>
+
+<p>The first stack of <code>profile.stack_preferences[task.name]</code> with a backend serving <code>model_entry</code> wins, or the
+first declared backend when the profile lists none; of those, one that reads a type its declared <code>input_types</code> name
+goes first when <code>given</code>, the types wired into the task's ports, has it: a video goes to the backend that reads
+videos. The resource class is <code><a href="#resource_class">resource_class</a></code>'s, judged against
+<code>hardware</code> (None when a scheduler places the worker); the device is the class's. The batch size is 1: <code>size</code>
+sizes it from an estimate where the work runs. <code>params_of</code> gives the chosen backend's params (its
+defaults when None); a card must have the memory they need (<code>BackendParams.needed_device_memory</code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>UnlistedSource:</strong>  the model's organisation is neither in <code>model_sources</code> nor, when that is None, in <code>catalogue</code>.</li>
+<li><strong>NoBackend:</strong>  no backend serves the task and model under the preferences.</li>
+<li><strong>NoDevice:</strong>  no resource class runs the chosen backend here; names the host, never falls back to another device.</li>
+<li><strong>DeviceTooSmall:</strong>  the host has the device, but no card with the device memory the backend's params need.</li>
+</ul>
+</div>
+</div>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      senselab 2.x is a draft with no release yet. <a href="https://sensein.group/senselab/">Docs of senselab 1.x</a>. <a href="https://github.com/sensein/senselab">Source and issues on GitHub</a>.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../../..","features":["content.code.copy","navigation.footer","navigation.indexes","navigation.path","navigation.tabs","navigation.top","search.highlight","toc.follow"],"redirect":null,"search":"../../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+  
+  
+      <script src="../../../assets/javascripts/bundle.3509a7a6.min.js"></script>
+      
+      
+    
+
+  </body>
+</html>

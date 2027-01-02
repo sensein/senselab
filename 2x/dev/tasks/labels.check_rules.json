@@ -1,0 +1,557 @@
+{
+  "task": "labels.check_rules",
+  "version": "2",
+  "kind": "transform",
+  "description": "Apply written rules to measures and answer yes or no, with the evidence for each rule.\n\n`measures` are `Intervals`, one per entry of `names`, in order. `answer` is true when any rule fires. A rule reads\none statistic of a column, over the readings that `signal.summarize` reads: a missing one (NaN) is left out, and so\nis one of a `dB` or `dBFS` column at the floor, which had no power. With no `column` it reads the spans: their\n`count`, or their durations in seconds. When its measure is `Absent`, or no reading is left, a rule fires as its\n`if_missing` says; a `count` over a measure that is there is always a value, then 0. A column that a measure does\nnot carry is refused, and so are a rule in another unit than its column and the spans of a measure on the `untimed`\nclock, which has none.\n\n`evidence` has one row per rule, in rule order, on the `untimed` clock, labeled with the whole rule, such as\n`loud: mean of frames.level > 0.5 [dB]`. Its columns are `value` (NaN when not measured) and `threshold`, both in\nthe unit the label gives, whether the rule `fired`, whether its value was `missing`, and `missing_count`, how many\nreadings were left out.",
+  "limits": [
+    "A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an `Intervals`.",
+    "A missing measure, an empty one, or a column in which nothing was measured has no value, and `if_missing` says whether the rule fires. The exception is `count` over a measure that is there, which reads 0.",
+    "In a dB column a reading without power, as in digital silence, is left out of every statistic, `min` too. `missing_count` says how many were, so a recording that is mostly silent is judged on the rest.",
+    "A rule in another unit than its column is refused. Two measures that share a column name and a unit, given in another order than `names`, are not noticed.",
+    "Readings are finite or missing: an `Intervals` holds no infinite value.",
+    "A column that a measure does not carry is an error, also in a measure with no rows; so is a rule on the spans of a measure without times, such as a single value.",
+    "Comparisons are exact, with no tolerance."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'labels.check_rules'",
+      "task_version": "optional; the declared version, '2'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['names', 'rules'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "labels.check_rules",
+      "inputs": {
+        "measures": "<object>"
+      },
+      "params": {
+        "names": [
+          "turns"
+        ],
+        "rules": [
+          {
+            "column": null,
+            "if_missing": true,
+            "measure": "turns",
+            "op": "==",
+            "reason": "no-speech",
+            "statistic": "count",
+            "value": 0
+          }
+        ]
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "labels.check_rules inputs",
+    "type": "object",
+    "properties": {
+      "measures": {
+        "title": "list[Intervals]",
+        "description": "The measurements to judge, one set per entry of `names`, in that order. Give a list of Intervals, at least one."
+      }
+    },
+    "required": [
+      "measures"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+      "Rule": {
+        "additionalProperties": false,
+        "description": "One rule: a statistic of `column` of `measure`, or of the spans themselves when `column` is None.\n\n`if_missing` is what the rule says when its measure is absent or has no measured value. `reason` names the rule.",
+        "properties": {
+          "measure": {
+            "description": "The name of the measure, one of `names`.",
+            "examples": [
+              "frames"
+            ],
+            "minLength": 1,
+            "title": "Measure",
+            "type": "string"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value column read, or None for the spans themselves.",
+            "examples": [
+              "level"
+            ],
+            "title": "Column"
+          },
+          "statistic": {
+            "$ref": "#/$defs/Stat",
+            "description": "A statistic of `signal.summarize`: of the column's readings, or of the spans' durations in seconds. `count` is of the measured readings, or of the spans.",
+            "examples": [
+              "mean"
+            ]
+          },
+          "op": {
+            "description": "The comparison of the statistic with `value`, exact, with no tolerance.",
+            "enum": [
+              ">",
+              ">=",
+              "<",
+              "<=",
+              "=="
+            ],
+            "examples": [
+              ">"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "value": {
+            "description": "The finite number the statistic is compared with.",
+            "examples": [
+              0.5
+            ],
+            "title": "Value",
+            "type": "number"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The unit of `value`, required but for a `count`, which has none. It must be the column's own unit, or `s` for the spans' durations.",
+            "examples": [
+              "dB"
+            ],
+            "title": "Unit"
+          },
+          "if_missing": {
+            "description": "What the rule says when its measure is absent or has no measured value.",
+            "examples": [
+              false
+            ],
+            "title": "If Missing",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "A short name for the rule, each rule once.",
+            "examples": [
+              "loud"
+            ],
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "measure",
+          "column",
+          "statistic",
+          "op",
+          "value",
+          "if_missing",
+          "reason"
+        ],
+        "title": "Rule",
+        "type": "object"
+      },
+      "Stat": {
+        "description": "What `signal.summarize` computes of a column.",
+        "enum": [
+          "mean",
+          "median",
+          "min",
+          "max",
+          "std",
+          "iqr",
+          "count"
+        ],
+        "title": "Stat",
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "description": "Params of `labels.check_rules`: `names`, one for each measure in order, and the `rules` to apply.",
+    "properties": {
+      "names": {
+        "contract_probe": [
+          "first",
+          "second"
+        ],
+        "description": "One name for each measure in `measures`, in order.",
+        "examples": [
+          [
+            "turns"
+          ]
+        ],
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "title": "Names",
+        "type": "array"
+      },
+      "rules": {
+        "contract_probe": [
+          {
+            "column": "probe",
+            "if_missing": false,
+            "measure": "first",
+            "op": ">=",
+            "reason": "probe",
+            "statistic": "mean",
+            "unit": "1",
+            "value": 0.0
+          }
+        ],
+        "description": "The rules to apply; `answer` is true when any one fires.",
+        "examples": [
+          [
+            {
+              "column": null,
+              "if_missing": true,
+              "measure": "turns",
+              "op": "==",
+              "reason": "no-speech",
+              "statistic": "count",
+              "value": 0
+            }
+          ]
+        ],
+        "items": {
+          "$ref": "#/$defs/Rule"
+        },
+        "minItems": 1,
+        "title": "Rules",
+        "type": "array"
+      }
+    },
+    "required": [
+      "names",
+      "rules"
+    ],
+    "title": "CheckRulesParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "labels.check_rules outputs",
+    "type": "object",
+    "properties": {
+      "answer": {
+        "title": "bool",
+        "description": "True when any rule fires, False when none does. Units: A boolean. Resolution: One value per call. Type: a JSON value."
+      },
+      "evidence": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Which rules fired, and what each read. A row's label is the whole rule, such as `loud: mean of frames.level > 0.5 [dB]`; `value` is what it read, `threshold` what that was compared with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings were left out. Units: `value` and `threshold` in the unit in brackets in the row's label, `s` for durations and none for a `count`; the others have none. Resolution: One row per rule, on no recording's clock."
+      }
+    },
+    "required": [
+      "answer",
+      "evidence"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "2",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of labels.check_rules/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "labels.CheckRules",
+    "function": "labels.check_rules"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

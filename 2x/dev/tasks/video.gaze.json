@@ -1,0 +1,660 @@
+{
+  "task": "video.gaze",
+  "version": "6",
+  "kind": "transform",
+  "description": "Estimate where each face looks, from head pose and iris offset, against the line from the face to the camera.\n\n`faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up), `gaze_yaw` (to\nthe person's right) and `gaze_off_camera`, the angle between the gaze and the camera, all in degrees. A look at\nthe camera is 0, wherever in the picture the face is. A row with no face, or with no head pose, has no gaze (NaN).\n`n_faces` and the face's box are kept from `faces`, when it has them, to tell rows of one tile apart.\n\nThe gaze's parts to the picture's right and up are the iris's offset, `eye_horizontal` along and `eye_vertical`\nless `eye_vertical_neutral` across the head's line of the eye corners, times `eye_gain_deg` in radians, plus\n`head_gain` times those parts of the head's forward direction. A head turned more than `max_head_turn_deg` from\nthe camera, or an offset that reads as a gaze past sideways, gives no gaze (NaN), and the result's record counts\nit (`faces_beyond_range`); a share of time over the other rows leaves such faces out. The blink scores are kept.\nThe three constants are made of published measures of the eye and eyelids, not fitted or set to a person.\n`benchmarks/fit_gaze_constants.py` of the repository fits them to pictures of your own with known directions.\n\nA limit in degrees is a pipeline's, such as `gaze_off_camera < 10`. For one person in one place, the distance from\nthat person's own median `gaze_pitch` and `gaze_yaw` over known looks removes much of the error.\n\nLimit: the accuracy and the limits are on the task's page (`video.gaze`).\n\nEach tile is one camera's picture, and each person looks at a screen of their own: do not conclude from the angles\nthat two people look at each other. With a camera above the screen, looking at the screen reads as looking down.\nA tile can show several faces: keep the rows of one person by the face's box. It runs no model.",
+  "limits": [
+    "On 1,797 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280 in the median), whose gaze was known, off by 6.8 degrees in the median and 13.2 at the 90th percentile; answering that everyone looks at the camera was off by 14.9 and 23.1. The same pictures tilted by 20 and 45 degrees: 6.8 and 13.4, and 6.9 and 13.4.",
+    "On rendered heads of 3 to 75 years, turned up to 45 degrees, whole views of 1280 x 720 (faces found: 159 pixels wide in the median), each with its camera's field of view, off by 12.6 and 24.5, against 28.0 and 49.4 for always at the camera on the same faces; with the default 67 for their cameras of 79 to 121 degrees, 13.1 and 25.0. Only 13 % of the views had a face found. No real children with known gazes were available.",
+    "Gaze is read low on the rendered heads, by about 9 degrees, and not on the adults' pictures (0.8 degrees high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter for a limit such as `gaze_off_camera < 10`.",
+    "Gaze up and down is weak: it changed by about a quarter of the true change on the adults' pictures, gaze to the sides by about 0.6.",
+    "A head turned more than `max_head_turn_deg` (45 unless set) from the camera has no gaze (NaN), counted as `faces_beyond_range`; on the rendered heads that was 3 % of the faces found. A row with a finite `face_x` and a NaN gaze is such a face: a share of time taken over the other rows leaves out turned heads.",
+    "The two eyes are read as one: eyes that point apart average toward the middle.",
+    "With closed eyes the model still places the irises, so a number appears. Leave out rows with closed eyes, by the columns `eyeBlinkLeft` and `eyeBlinkRight`.",
+    "Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows until about 25, so expect a bias in children; it was not measured.",
+    "Far faces are not found, so any share of time is one of near faces only.",
+    "The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face 20 degrees to the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one of 95 by 0.9. A cropped picture or a tile of a call spans less than its camera and needs its own value: a square crop of a 70-degree camera spans 43, and taken as 67 moves the gaze by 2.2 degrees. Find yours from the focal length f in 35 mm terms, for a phone's full-width video: `2 * atan(17.3 / f)`.",
+    "Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.9 degrees 20 degrees off and 6 at 35.",
+    "How near counts as a look is a pipeline's rule: state the limit in degrees, such as `gaze_off_camera < 10`, or measure from the person's own median over known looks, as in the example.",
+    "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.",
+    "A tile can show several faces: keep one person's rows by the face's box. It runs no model.",
+    "With a camera above the screen, looking at the screen reads as looking down.",
+    "The result's record, under `senselab:validation`, counts: `faces_beyond_range`, faces given no gaze, their head turned too far or their eyes read as past sideways."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.gaze'",
+      "task_version": "optional; the declared version, '6'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "video.gaze",
+      "inputs": {
+        "faces": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.gaze inputs",
+    "type": "object",
+    "properties": {
+      "faces": {
+        "title": "Intervals",
+        "description": "The faces of `video.face_landmarks`, with head pose and iris offset. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "faces"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `video.gaze`, each the packaged value when None.",
+    "properties": {
+      "eye_gain_deg": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Degrees the eye turns per eye width that the iris moves; None: the packaged value.",
+        "examples": [
+          141.6
+        ],
+        "title": "Eye Gain Deg"
+      },
+      "eye_vertical_neutral": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "`eye_vertical` of a level gaze, in eye widths; None: the packaged value.",
+        "examples": [
+          -0.107
+        ],
+        "title": "Eye Vertical Neutral"
+      },
+      "head_gain": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The share of the head's forward direction in the gaze; None: the packaged value.",
+        "examples": [
+          0.662
+        ],
+        "title": "Head Gain"
+      },
+      "max_head_turn_deg": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 90,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Degrees from the line to the camera, yaw and pitch together, past which a head has no gaze (NaN); None: the packaged value.",
+        "examples": [
+          45
+        ],
+        "title": "Max Head Turn Deg"
+      }
+    },
+    "title": "GazeParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.gaze outputs",
+    "type": "object",
+    "properties": {
+      "gaze": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "An estimate of where each face looks against the line from the face to the camera, and the angle between the gaze and the camera (`gaze_off_camera`). Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; degrees up, to the person's right and off the camera; the face's box in pixels of the upright video, as `video.face_landmarks` gives it. Resolution: The rows of `video.face_landmarks`."
+      }
+    },
+    "required": [
+      "gaze"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "6",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.gaze/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.Gaze",
+    "function": "video.gaze"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

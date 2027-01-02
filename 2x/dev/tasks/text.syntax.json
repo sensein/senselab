@@ -1,0 +1,558 @@
+{
+  "task": "text.syntax",
+  "version": "1",
+  "kind": "transform",
+  "description": "Measure the words, sentences, parts of speech, clauses and word variety of a text.\n\n`measures` has one row for the text: `words` and `sentences`, a count for each universal part of speech\n(`pos_*`, which include punctuation and symbols), the mean words per sentence, `clauses` and the mean clauses\nper sentence, and `mattr`, the moving-average type-token ratio over `mattr_window` words. Punctuation is not a\nword; a contraction split by the parser, such as `don't` into `do` and `n't`, counts as its parts. A clause is\neach sentence, plus each word with a `clause_deps` relation. Run the task once on each turn's text for the\nmeasures of each turn.\n\nLimits: the language is a setting with no guess, and only `en` is supported. Its accuracy is not evaluated. The\nbackends are different parsers and give different counts, so one analysis must stay with one of them.",
+  "limits": [
+    "Its accuracy is not evaluated.",
+    "Only English (`en`) is supported; the language is given, never guessed.",
+    "The two backends are different parsers and give different counts: one analysis must stay with one of them.",
+    "A clause is each sentence, plus each word whose Universal Dependencies relation is in `clause_deps` (by default `acl`, `advcl`, `ccomp`, `conj`, `csubj`, and `parataxis`, with their subtypes). A `conj` counts only when it is a verb or has its own subject, so `cats and dogs` adds no clause, and `xcomp` is not counted, so `I want to go` is one clause. The clauses follow the parser: finite and non-finite ones count alike.",
+    "A text without punctuation, as a recognizer may give it, is in practice read as one sentence, so `sentences` is 1 and the means and `clauses_per_sentence` are those of the whole text.",
+    "With `stanza`, memory grows steeply with the length of a sentence: 5,000 words without punctuation need several times the memory of the same words in sentences.",
+    "`spacy` parses at most 1,000,000 characters: a longer text is a fault of its item, never cut.",
+    "A text with fewer than `mattr_window` words has no `mattr` (NaN, with `mattr_too_short` 1)."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.syntax'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['language'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "url:https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85",
+        "stanfordnlp/stanza-en@3485d1dd01841c4cace1834d8078395a6f5e4520"
+      ],
+      "default": "url:https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "spacy",
+        "stanza"
+      ],
+      "stacks": [
+        "spacy",
+        "stanza"
+      ]
+    },
+    "example": {
+      "task": "text.syntax",
+      "inputs": {
+        "text": "<text>"
+      },
+      "params": {
+        "language": "en"
+      },
+      "model": "url:https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.syntax inputs",
+    "type": "object",
+    "properties": {
+      "text": {
+        "title": "Text",
+        "description": "English text to measure, such as the text of one turn; run it once per turn. Give the text itself as a string (not a path), or a PlainText.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "the text itself"
+          },
+          {
+            "$ref": "#/$defs/PlainText"
+          }
+        ]
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "PlainText": {
+        "additionalProperties": false,
+        "description": "Text held in canonical form (`canonical_text`), identified by its content.\n\n`identity` is `\"content:\" + value_digest(IDENTITY_TYPE, {\"content\": content})`, derived by validation:\nomitted, it is filled in; supplied, it must equal the derived one.",
+        "properties": {
+          "format": {
+            "default": "text@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "identity"
+        ],
+        "title": "PlainText",
+        "type": "object",
+        "x-senselab-format": "text@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `text.syntax`: the language, and how clauses and word variety are counted.",
+    "properties": {
+      "language": {
+        "contract_probe": "en",
+        "description": "The language of the text: a code such as `en`, or its English name; of `en-US` only `en` counts. It is given, never guessed: only `en` is supported, and another language is refused, naming the supported ones.",
+        "examples": [
+          "en"
+        ],
+        "title": "Language",
+        "type": "string"
+      },
+      "mattr_window": {
+        "default": 50,
+        "description": "The window of the moving-average type-token ratio, in words. A text with fewer words has no `mattr` (NaN, with `mattr_too_short` 1), never a value from a shorter window.",
+        "examples": [
+          10
+        ],
+        "minimum": 2,
+        "title": "Mattr Window",
+        "type": "integer"
+      },
+      "clause_deps": {
+        "default": [
+          "acl",
+          "advcl",
+          "ccomp",
+          "conj",
+          "csubj",
+          "parataxis"
+        ],
+        "description": "Universal Dependencies relations that head a clause besides the root of each sentence, counted in `clauses`. A label stands for its subtypes too (`acl` takes `acl:relcl`), and `conj` counts only a verb or a word with its own subject. `xcomp` is not in the default, so `I want to go` is one clause.",
+        "examples": [
+          [
+            "advcl",
+            "ccomp",
+            "xcomp"
+          ]
+        ],
+        "items": {
+          "type": "string"
+        },
+        "title": "Clause Deps",
+        "type": "array"
+      }
+    },
+    "required": [
+      "language"
+    ],
+    "title": "SyntaxParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "spacy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    },
+    "stanza": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.syntax outputs",
+    "type": "object",
+    "properties": {
+      "measures": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "One row for the text: `words` and `sentences`, `mean_words_per_sentence`, a count of the tokens of each universal part of speech (`pos_*`, punctuation and symbols included), `clauses` and `clauses_per_sentence`, and `mattr`, the moving-average type-token ratio over `mattr_window` words, with `mattr_too_short`. Punctuation and symbols are not words, and a contraction counts as the parts the parser splits it into, such as `do` and `n't` for `don't`. Units: Counts, means, and `mattr` as a fraction Resolution: One row for the whole text given."
+      }
+    },
+    "required": [
+      "measures"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "spacy",
+      "version": "1",
+      "stack": "spacy",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (ISC) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.syntax/spacy: 52 packages",
+        "verified": {
+          "date": "2027-01-02",
+          "how": "manual"
+        }
+      },
+      "supports": {
+        "language": [
+          "en"
+        ]
+      },
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "stanza",
+      "version": "1",
+      "stack": "stanza",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.syntax/stanza: 31 packages",
+        "verified": {
+          "date": "2027-01-01",
+          "how": "manual"
+        }
+      },
+      "supports": {
+        "language": [
+          "en"
+        ]
+      },
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.Syntax",
+    "function": "text.syntax"
+  },
+  "stacks": [
+    "spacy",
+    "stanza"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+      "name": "SpacyEnglish",
+      "gives": {
+        "text.syntax": "words of English text with their parts of speech and dependency relations, and sentence boundaries"
+      },
+      "revision": "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85",
+      "tasks": [
+        "text.syntax"
+      ],
+      "default_for": [
+        "text.syntax"
+      ],
+      "backends": [
+        "spacy"
+      ],
+      "stacks": [
+        "spacy"
+      ],
+      "license": {
+        "expression": "MIT",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "LICENSE and meta.json inside en_core_web_sm-3.8.0-py3-none-any.whl (release en_core_web_sm-3.8.0 of explosion/spacy-models). It names its sources OntoNotes 5 (commercial, licensed by Explosion), the ClearNLP dependency conversion (cited, no code packaged) and WordNet 3.0 (WordNet 3.0 License)",
+        "verified": {
+          "date": "2027-01-02",
+          "how": "manual"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "stanfordnlp/stanza-en",
+      "name": "StanzaEnglish",
+      "gives": {
+        "text.syntax": "words of English text with their parts of speech, lemmas, and dependency relations"
+      },
+      "revision": "3485d1dd01841c4cace1834d8078395a6f5e4520",
+      "tasks": [
+        "text.syntax"
+      ],
+      "default_for": [],
+      "backends": [
+        "stanza"
+      ],
+      "stacks": [
+        "stanza"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "stanfordnlp/stanza-en README.md at 3485d1dd01841c4cace1834d8078395a6f5e4520 (license apache-2.0; the repository ships no license file)",
+        "verified": {
+          "date": "2027-01-01",
+          "how": "hf-card"
+        }
+      },
+      "unclear": "its training data has non-commercial terms. Stanza's combined English models are trained on the UD treebanks EWT (CC BY-SA 4.0), GUM (CC BY-NC-SA 4.0), GUMReddit (CC BY 4.0), PUD (CC BY-SA 3.0), and Pronouns (CC BY-SA 4.0) (https://stanfordnlp.github.io/stanza/combined_models.html), and its word vectors, `pretrain/conll17.pt`, are those of the CoNLL 2017 shared task, released under CC BY-NC-SA 4.0 (http://hdl.handle.net/11234/1-1989)"
+    }
+  ],
+  "default_model": "url:https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. Why this one: Its license is MIT, it needs no sign-up, and it runs on a CPU; the other model here has training data for non-commercial use only. No more accurate model is recorded here."
+}

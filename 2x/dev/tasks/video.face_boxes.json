@@ -1,0 +1,1624 @@
+{
+  "task": "video.face_boxes",
+  "version": "2",
+  "kind": "transform",
+  "description": "Find every face in each tile of a video, frame by frame: how many there are, where, and the detector's score.\n\n`tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row\nwithout columns being the whole frame. Rows with columns, but not `x`, `y`, `width` and `height`, are refused.\n`faces` has a row per face, tile, and analyzed frame, labeled by the tile, from the frame's time to the next one's.\nA tile with no face found is one row with `face_present` and `n_faces` 0 and the rest missing (NaN); a frame that\nwas not analyzed has no row. The frames looked at are the first at or after each instant of the rate `fps`, 2 frames\na second when none is given, or every frame of a slower video.\n\nThe columns: `face_present`; `n_faces`, the number of faces found in the tile; `face_score`, the detector's score;\nthe face's box (`face_x`, `face_y`, `face_width`, `face_height`), in pixels of the video at the size of its first\nframe, as the boxes in `tiles`; and `face_height_read`, the height of the face in the picture it was found in, in\npixels of that picture. Backend `metrika`, the default, gives no points. The others add those of the `right_eye`,\n`left_eye` and `nose`, right and left being the person's, and `retinaface` and `yunet` (whose rows are those of\n`video.face_embeddings`) `mouth_right` and `mouth_left`, `mediapipe` the middle of the `mouth`, the `right_ear` and\nthe `left_ear`. A box can pass the edge of its tile.\n\nNothing says who a face is: the rows of a tile are in the detector's order, which can change from frame to frame,\nand rows of one tile overlap in time when it has several faces.\n\nLimit: faces that overlap can be given as one. Two boxes that share more than the backend's `face_overlap` (0.3)\nof the area they cover together are taken for one face. `metrika`, `retinaface`, and `mediapipe` also take a box\nthat lies in another by more than their `face_share` (0.6) for the same face. With `yunet`, of a face close to\nthe camera, higher than its `close_height` (480), and one in front of it, a wrong box can stand in the place of\nthe one in front, or that one is left out. `n_faces` shows none of this.\n\nThe result's record, under `senselab:validation`, says how much time of the tiles was covered\n(`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too\nlate (`late_frames`) or one after a frame that reads just too early (`passed_over`), and where.\n\nA rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`\nare read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation\nthat changes is refused. Frames of another size are measured at the first frame's; another shape is refused, and so\nis a box that is not inside the frame.\n\nA tile is not a person: several can be in it. A call that leaves out `tiles` is refused with an example: one row\nover the whole frame for a video of one camera, and `video.tiles` for a call.",
+  "limits": [
+    "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it.",
+    "The default is the most widely usable detector, not the most accurate: Metrika's has the Apache 2.0 license, asks for no sign-up or permission, and runs on an ordinary computer. For more small and turned faces with fewer wrong boxes, take `retinaface` (RetinaFace with a ResNet-50): give its line of the table of models as `model=`.",
+    "COCO val2017, 5,000 pictures, faces found by height in pixels (below 32, 32 to 64, from 32), and wrong boxes per 100 pictures: Metrika 82, 95, and 96 %, with 10; RetinaFace 91, 99, and 99 %, with 2; `mediapipe` 60, 94, and 94 %, with 11; `yunet` at 0.8 72, 93, and 93 %, with 1. From 32 pixels at 10 wrong boxes per 100 pictures, WIDER FACE (12,662 faces): Metrika 73, RetinaFace 90, `yunet` 82, `mediapipe` 57 %; Open Images (4,627 faces): Metrika 80, RetinaFace 87, `yunet` 81, `mediapipe` 75 %.",
+    "Read those figures with their training pictures in mind: Metrika was trained on Open Images, on a part it does not name, so its Open Images figure may be too good; RetinaFace and YuNet were trained on the training part of WIDER FACE. COCO was not used by either Metrika or RetinaFace as far as is known. The figures are of single pictures, not of video, and were made with our own scripts, which search and merge boxes a little differently from senselab; senselab reads a tile at 960 pixels wide at most.",
+    "`metrika` shrinks each tile to 640 pixels on its longer side before it searches it: a face 32 pixels high in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures are at most 640 wide, so its 82 % below 32 pixels does not carry over to larger video. `face_height_read`, in pixels of the tile, does not show this, and with `parts: 1` a larger `tile_width` does not help. For small faces set `backend_params={\"metrika\": {\"settings\": {\"parts\": 2}}}`: on COCO it found 97 % of the faces below 32 pixels instead of 82 %, with 37.7 wrong boxes per 100 pictures instead of 10.4.",
+    "Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193 and 12 ms. `metrika` and `retinaface` install torch, several GB on Linux, and have no build for Macs with an Intel processor.",
+    "`yunet` finds more small faces than `metrika` too: at 0.6, its packaged threshold, 93 % of the COCO faces below 32 pixels, with 8.5 wrong boxes per 100 pictures. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6. `metrika` and `retinaface` were not compared on tracks.",
+    "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by `face_score` later; a face that was not found cannot be brought back.",
+    "In every backend two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are taken for one face, and in `metrika`, `retinaface`, and `mediapipe` a box of which more than 0.6 lies in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces` does not say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also hide one in front of it: a row whose `face_height_read` is well above 480 is worth a look.",
+    "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at `face_score`.",
+    "Nothing says who a face is, and the order of the rows says nothing about it.",
+    "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.",
+    "`retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights of `retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures with non-commercial terms.",
+    "The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate at which no new frame was there and the one before was still on screen; `late_frames`, instants whose frame may be one too late, by the rounding of the frame times; `passed_over`, instants that a frame is just too early for, so that the next one was taken; `covered_ns`, nanoseconds that the frames read cover."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.face_boxes'",
+      "task_version": "optional; the declared version, '2'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "metrika-labs/FaceDetector-medium@c5daea0ecaa32d8234011081983b379c7d7a17dd",
+        "akhaliq/RetinaFace-R50@4d828b4f30bb721ab59957024abecd42ffe88a13",
+        "litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range@6bc74b6a14695b84caafcfb763b14ee633f02f60",
+        "opencv/face_detection_yunet@3cc26e7f1014a5ee5d74a42acee58bafc9d0a310"
+      ],
+      "default": "metrika-labs/FaceDetector-medium@c5daea0ecaa32d8234011081983b379c7d7a17dd"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "metrika",
+        "mediapipe",
+        "retinaface",
+        "yunet"
+      ],
+      "stacks": [
+        "mediapipe",
+        "opencv-face",
+        "torch-face"
+      ]
+    },
+    "example": {
+      "task": "video.face_boxes",
+      "inputs": {
+        "video": "<path>",
+        "tiles": "<object>"
+      },
+      "params": {},
+      "model": "metrika-labs/FaceDetector-medium@c5daea0ecaa32d8234011081983b379c7d7a17dd",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.face_boxes inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "The video that shows the faces. Give a path to a local file, read when the call runs, or the Video object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      },
+      "tiles": {
+        "title": "Intervals",
+        "description": "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "tiles",
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@7`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of a task that reads the tiles of a video at a rate: `fps`, kept as an exact ratio.",
+    "properties": {
+      "fps": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "contract_probe": "5",
+        "default": null,
+        "description": "Take the first frame at or after each instant of this rate, by the frames' own times and each frame once: a ratio such as `10000/1001`, or an int or float (`5`, `12.5`), kept as the reduced fraction. A rate that divides a constant frame rate takes every `d`th frame; one above the frame rate takes every frame. None: the backend's `max_fps`.",
+        "examples": [
+          "15/2"
+        ],
+        "title": "Fps"
+      }
+    },
+    "title": "TileParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "metrika": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "MetrikaBoxesSettings": {
+          "additionalProperties": false,
+          "description": "The settings of `metrika`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.5,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 1,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "required": [
+            "max_fps",
+            "tile_width",
+            "score_threshold",
+            "parts",
+            "part_share",
+            "face_overlap",
+            "face_share"
+          ],
+          "title": "MetrikaBoxesSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `metrika`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "The settings of `metrika`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.5,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 1,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "title": "MetrikaBoxesSettings",
+          "type": "object",
+          "default": {
+            "max_fps": 2.0,
+            "tile_width": 960,
+            "score_threshold": 0.5,
+            "parts": 1,
+            "part_share": 0.6,
+            "face_overlap": 0.3,
+            "face_share": 0.6
+          }
+        }
+      },
+      "title": "MetrikaBoxesParams",
+      "type": "object"
+    },
+    "mediapipe": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "MediapipeBoxesSettings": {
+          "additionalProperties": false,
+          "description": "The settings of `mediapipe`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.5,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 2,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "required": [
+            "max_fps",
+            "tile_width",
+            "score_threshold",
+            "parts",
+            "part_share",
+            "face_overlap",
+            "face_share"
+          ],
+          "title": "MediapipeBoxesSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `mediapipe`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "The settings of `mediapipe`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.5,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 2,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "title": "MediapipeBoxesSettings",
+          "type": "object",
+          "default": {
+            "max_fps": 2.0,
+            "tile_width": 960,
+            "score_threshold": 0.5,
+            "parts": 2,
+            "part_share": 0.6,
+            "face_overlap": 0.3,
+            "face_share": 0.6
+          }
+        }
+      },
+      "title": "MediapipeBoxesParams",
+      "type": "object"
+    },
+    "retinaface": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "RetinafaceBoxesSettings": {
+          "additionalProperties": false,
+          "description": "The settings of `retinaface`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.8,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 1,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "required": [
+            "max_fps",
+            "tile_width",
+            "score_threshold",
+            "parts",
+            "part_share",
+            "face_overlap",
+            "face_share"
+          ],
+          "title": "RetinafaceBoxesSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `retinaface`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "The settings of `retinaface`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.8,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 1,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "title": "RetinafaceBoxesSettings",
+          "type": "object",
+          "default": {
+            "max_fps": 2.0,
+            "tile_width": 960,
+            "score_threshold": 0.8,
+            "parts": 1,
+            "part_share": 0.6,
+            "face_overlap": 0.3,
+            "face_share": 0.6
+          }
+        }
+      },
+      "title": "RetinafaceBoxesParams",
+      "type": "object"
+    },
+    "yunet": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "FaceEmbeddingsSettings": {
+          "additionalProperties": false,
+          "description": "What shapes the faces found: `max_fps`, the tile width and the face detector's options.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.6,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "close_height": {
+              "default": 480,
+              "description": "The height in pixels above which a face counts as close: it is looked for once more in a smaller copy of its tile. A tile that is not higher is read once.",
+              "minimum": 1,
+              "title": "Close Height",
+              "type": "integer"
+            },
+            "unseen_height": {
+              "default": 400,
+              "description": "The height in pixels above which a face that only the copy shows is added though it is not close. A lower one would be seen in the tile too, so it is taken for no face.",
+              "minimum": 1,
+              "title": "Unseen Height",
+              "type": "integer"
+            },
+            "close_reduction": {
+              "default": 3,
+              "description": "How many times smaller that copy is, each way.",
+              "minimum": 2,
+              "title": "Close Reduction",
+              "type": "integer"
+            },
+            "close_share": {
+              "default": 0.5,
+              "description": "The share of a box above which it is taken for a close face it lies in, when it is itself higher than `close_height` and the copy shows no other face there.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Close Share",
+              "type": "number"
+            }
+          },
+          "required": [
+            "max_fps",
+            "tile_width",
+            "score_threshold",
+            "face_overlap",
+            "close_height",
+            "unseen_height",
+            "close_reduction",
+            "close_share"
+          ],
+          "title": "FaceEmbeddingsSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `yunet`: `settings`, those of `video.face_embeddings` unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "What shapes the faces found: `max_fps`, the tile width and the face detector's options.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.6,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "close_height": {
+              "default": 480,
+              "description": "The height in pixels above which a face counts as close: it is looked for once more in a smaller copy of its tile. A tile that is not higher is read once.",
+              "minimum": 1,
+              "title": "Close Height",
+              "type": "integer"
+            },
+            "unseen_height": {
+              "default": 400,
+              "description": "The height in pixels above which a face that only the copy shows is added though it is not close. A lower one would be seen in the tile too, so it is taken for no face.",
+              "minimum": 1,
+              "title": "Unseen Height",
+              "type": "integer"
+            },
+            "close_reduction": {
+              "default": 3,
+              "description": "How many times smaller that copy is, each way.",
+              "minimum": 2,
+              "title": "Close Reduction",
+              "type": "integer"
+            },
+            "close_share": {
+              "default": 0.5,
+              "description": "The share of a box above which it is taken for a close face it lies in, when it is itself higher than `close_height` and the copy shows no other face there.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Close Share",
+              "type": "number"
+            }
+          },
+          "title": "FaceEmbeddingsSettings",
+          "type": "object",
+          "default": {
+            "max_fps": 2.0,
+            "tile_width": 960,
+            "score_threshold": 0.6,
+            "face_overlap": 0.3,
+            "close_height": 480,
+            "unseen_height": 400,
+            "close_reduction": 3,
+            "close_share": 0.5
+          }
+        }
+      },
+      "title": "YunetParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.face_boxes outputs",
+    "type": "object",
+    "properties": {
+      "faces": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each face found in each tile: its box and the detector's score, with the number of faces found (`n_faces`). `retinaface` also gives the eyes, the nose, and the corners of the mouth; `yunet` the same; `mediapipe` the eyes, the nose, the middle of the mouth, and the ears; `metrika`, the default, gives no points. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; boxes and points in pixels of the upright frame; scores without a unit; `face_height_read` in pixels of the picture the face was found in. Resolution: One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or every frame of a slower video. A tile without a face is one row."
+      }
+    },
+    "required": [
+      "faces"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "video",
+        "tiles"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "metrika",
+      "version": "1",
+      "stack": "torch-face",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (IJG AND BSD-3-Clause AND Zlib) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MIT-CMU) AND (MIT-open-group) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0) AND (libtiff)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.face_boxes/metrika: 84 packages",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "mediapipe",
+      "version": "1",
+      "stack": "mediapipe",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (HPND-sell-variant) AND (IJG AND BSD-3-Clause AND Zlib) AND (LGPL-2.1-or-later) AND (LGPL-3.0-only) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MIT AND ISC AND MIT-open-group AND HPND AND HPND-sell-variant) AND (MIT-0) AND (MIT-CMU) AND (MIT-open-group) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0) AND (libtiff)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.face_boxes/mediapipe: 128 packages",
+        "verified": {
+          "date": "2026-12-26",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "retinaface",
+      "version": "1",
+      "stack": "torch-face",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (IJG AND BSD-3-Clause AND Zlib) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MIT-CMU) AND (MIT-open-group) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0) AND (libtiff)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.face_boxes/retinaface: 84 packages",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "yunet",
+      "version": "2",
+      "stack": "opencv-face",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.face_boxes/yunet: 70 packages",
+        "verified": {
+          "date": "2026-12-27",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.FaceBoxes",
+    "function": "video.face_boxes"
+  },
+  "stacks": [
+    "mediapipe",
+    "opencv-face",
+    "torch-face"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "metrika-labs/FaceDetector-medium",
+      "name": "MetrikaFaceDetector",
+      "gives": {
+        "video.face_boxes": "face boxes and scores, without points"
+      },
+      "revision": "c5daea0ecaa32d8234011081983b379c7d7a17dd",
+      "tasks": [
+        "video.face_boxes"
+      ],
+      "default_for": [
+        "video.face_boxes"
+      ],
+      "backends": [
+        "metrika"
+      ],
+      "stacks": [
+        "torch-face"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "metrika-labs/FaceDetector-medium README.md, LICENSE and NOTICE at c5daea0ecaa32d8234011081983b379c7d7a17dd. The card says \"Models are released under the Apache 2.0 license.\" and \"trained by Metrika Labs on 160K images from the Google Open Images dataset with our own carefully prepared annotations\"; the notice says \"Based on SCRFD (InsightFace) by Jia Guo, Jiankang Deng, Alexandros Lattas, and Stefanos Zafeiriou. Face detection training by Metrika Labs.\" Neither says which weights the training started from, or which pictures of Open Images it used",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "akhaliq/RetinaFace-R50",
+      "name": "RetinaFace",
+      "gives": {
+        "video.face_boxes": "face boxes, scores, and five points; more small and turned faces"
+      },
+      "revision": "4d828b4f30bb721ab59957024abecd42ffe88a13",
+      "tasks": [
+        "video.face_boxes"
+      ],
+      "default_for": [],
+      "backends": [
+        "retinaface"
+      ],
+      "stacks": [
+        "torch-face"
+      ],
+      "license": {
+        "expression": "LicenseRef-none-stated",
+        "commercial_use": "unknown",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "akhaliq/RetinaFace-R50 at 4d828b4f30bb721ab59957024abecd42ffe88a13 states no license. RetinaFace-R50.pth is the same file as detection_Resnet50_Final.pth of https://github.com/xinntao/facexlib, and has the network of https://github.com/biubug6/Pytorch_Retinaface, whose code has the MIT license and which says nothing of its weights",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "unclear": "nobody states terms for these weights, and they were trained on WIDER FACE, whose page (http://shuoyang1213.me/WIDERFACE/) says \"Creative Common License (cc by-nc-nd)\""
+    },
+    {
+      "id": "litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range",
+      "name": "BlazeFace",
+      "gives": {
+        "video.face_boxes": "face boxes, scores, and points with the ears, within about 5 meters"
+      },
+      "revision": "6bc74b6a14695b84caafcfb763b14ee633f02f60",
+      "tasks": [
+        "video.face_boxes"
+      ],
+      "default_for": [],
+      "backends": [
+        "mediapipe"
+      ],
+      "stacks": [
+        "mediapipe"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range README.md and \"MediaPipe BlazeFace Model Card (Full Range).pdf\" at 6bc74b6a14695b84caafcfb763b14ee633f02f60 (Apache License, Version 2.0; trained on consented images of people using a mobile application)",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "opencv/face_detection_yunet",
+      "name": "YuNet",
+      "gives": {
+        "video.face_boxes": "face boxes, scores, and five points; more small and distant faces"
+      },
+      "revision": "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310",
+      "tasks": [
+        "video.face_boxes"
+      ],
+      "default_for": [],
+      "backends": [
+        "yunet"
+      ],
+      "stacks": [
+        "opencv-face"
+      ],
+      "license": {
+        "expression": "MIT",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "opencv/face_detection_yunet README.md and LICENSE at 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310",
+        "verified": {
+          "date": "2026-12-27",
+          "how": "manual"
+        }
+      },
+      "unclear": "its card points for the training to https://github.com/ShiqiYu/libfacedetection.train, which trains on WIDER FACE, a data set with non-commercial terms (CC BY-NC-ND 4.0 by the notice of py-feat/retinaface_r34)"
+    }
+  ],
+  "default_model": "metrika-labs/FaceDetector-medium@c5daea0ecaa32d8234011081983b379c7d7a17dd",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. Why this one: Its license is Apache-2.0, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU. More accurate where it was measured: `akhaliq/RetinaFace-R50`, which found 97 % of the faces under 32 pixels high, against 77 % for the default, and 99 % of the larger ones, against 94 %, at 5 wrong boxes in 100 pictures of COCO, and is refused until you accept its terms ([source](https://github.com/sensein/senselab/discussions/1278))."
+}

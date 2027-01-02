@@ -1,0 +1,614 @@
+{
+  "task": "metrics.pose_similarity",
+  "version": "1",
+  "kind": "transform",
+  "description": "Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint similarity.\n\nBoth sides are rows with the columns `<point>_x` and `<point>_y` for each point, such as `left_wrist_x`: a row for\neach person and frame, whose label is the tile. A point without a label, or that the tool leaves out, is missing\n(NaN). A frame that was looked at and has nobody is a row without any point. A frame without a row was not looked\nat. `skipped` says whether such a labeled frame is left out or its people are without a pose.\n\nA point that is `d` from its label is alike by `exp(-d**2 / (8 * spread**2 * area))`, `area` being the person's. A\npose is alike by the mean over the points labeled in that person, where one that the tool leaves out is 0. The\ntool's scores of points are not read.\n\nIn each frame every person gets one pose at most, so that all are the most alike together, and none that is alike by\nless than `min_oks_to_match`, which is taken as somebody else's. COCO gives them out by the score of the pose, so\nwhere people are close its pairs can differ. A pose too many is not counted. Somebody without a labeled point is not\nscored. Nor is one with a value above 0 in a column `ignore`, who still takes a pose.\n\nEach measure pools over recordings as sums over people. The result's record, under `senselab:validation`, counts\nthe labeled frames (`labeled_frames`), those the tool did not look at (`labeled_frames_not_looked_at`) with the\npeople to be scored in them (`people_in_them`), the tool's frames that have no label (`frames_without_a_label`),\nthe labeled rows with an area and no point (`people_without_a_labeled_point`), and, for each labeled point that no\npose of the tool has, the people to be scored with it (such as `people_with_absent_nose`).",
+  "limits": [
+    "Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool that leaves out the hard people and one that gets them wrong can have the same `oks`.",
+    "A pose alike by less than 0.1 is taken as somebody else's (`min_oks_to_match`). On photographs that left out 1 to 2 of 100 right poses of four tools, and 11 and 22 of the two weakest, whose bad ones count as none. Of 100 people without a pose, 10 to 19 still got one of somebody beside them.",
+    "Poses too many cost nothing here, so a tool that guesses many places can score high. Count the poses that nobody labeled beside this score.",
+    "A labeled point that a tool never gives counts as 0 for everybody. A comparison names such points. To compare the others alone, name them in `spread`.",
+    "COCO's constants were measured on its own pictures. How well they fit small children is not known.",
+    "Only people in labeled frames that the tool looked at count, unless you set `skipped=\"missed\"`. Label frames that the tools look at. A comparison prints how many each looked at, for which it scores each recording a second time.",
+    "With `box_share` the area is a guess, and the result is not comparable with one from an outline.",
+    "The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at; `frames_without_a_label`, frames of the tool that have no label, which are not scored; `people_in_them`, people to be scored in the frames that the tool did not look at; `people_without_a_labeled_point`, labeled rows with an area and no point, which are not scored; `people_with_absent_nose`, people labeled with `nose`, which the tool lacks; `people_with_absent_left_eye`, people labeled with `left_eye`, which the tool lacks; `people_with_absent_right_eye`, people labeled with `right_eye`, which the tool lacks; `people_with_absent_left_ear`, people labeled with `left_ear`, which the tool lacks; `people_with_absent_right_ear`, people labeled with `right_ear`, which the tool lacks; `people_with_absent_left_shoulder`, people labeled with `left_shoulder`, which the tool lacks; `people_with_absent_right_shoulder`, people labeled with `right_shoulder`, which the tool lacks; `people_with_absent_left_elbow`, people labeled with `left_elbow`, which the tool lacks; `people_with_absent_right_elbow`, people labeled with `right_elbow`, which the tool lacks; `people_with_absent_left_wrist`, people labeled with `left_wrist`, which the tool lacks; `people_with_absent_right_wrist`, people labeled with `right_wrist`, which the tool lacks; `people_with_absent_left_hip`, people labeled with `left_hip`, which the tool lacks; `people_with_absent_right_hip`, people labeled with `right_hip`, which the tool lacks; `people_with_absent_left_knee`, people labeled with `left_knee`, which the tool lacks; `people_with_absent_right_knee`, people labeled with `right_knee`, which the tool lacks; `people_with_absent_left_ankle`, people labeled with `left_ankle`, which the tool lacks; `people_with_absent_right_ankle`, people labeled with `right_ankle`, which the tool lacks."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'metrics.pose_similarity'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['measure'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy-pose-similarity"
+      ],
+      "stacks": [
+        "metric"
+      ]
+    },
+    "example": {
+      "task": "metrics.pose_similarity",
+      "inputs": {
+        "reference": "<object>",
+        "hypothesis": "<object>"
+      },
+      "params": {
+        "measure": "oks"
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.pose_similarity inputs",
+    "type": "object",
+    "properties": {
+      "reference": {
+        "title": "Intervals",
+        "description": "The labeled points, a row for each person and labeled frame, with the tile as its label, and the person's area. A frame without anybody is a row with missing (NaN) values. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      },
+      "hypothesis": {
+        "title": "Intervals",
+        "description": "The points to score, in columns of the same names. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "hypothesis",
+      "reference"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `metrics.pose_similarity`. None is the packaged value where there is one.",
+    "properties": {
+      "measure": {
+        "contract_probe": "oks",
+        "description": "What to score: `oks`, the mean likeness of the people's poses, 0 for a person without one; `recall`, the share of the people whose pose is alike by `min_oks` or more; `without_pose`, the share of the people left without a pose; or `frames`, the share of the labeled frames that the tool looked at.",
+        "enum": [
+          "oks",
+          "recall",
+          "without_pose",
+          "frames"
+        ],
+        "examples": [
+          "oks",
+          "without_pose"
+        ],
+        "title": "Measure",
+        "type": "string"
+      },
+      "spread": {
+        "anyOf": [
+          {
+            "additionalProperties": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "minProperties": 1,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The points to compare, and for each how far it may be off, as a share of the root of the person's area. None: COCO's 17 points and constants, of which those that `reference` has are compared.",
+        "examples": [
+          {
+            "left_wrist": 0.062,
+            "right_wrist": 0.062
+          }
+        ],
+        "title": "Spread"
+      },
+      "min_oks": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The least likeness that `recall` counts. None: the packaged value.",
+        "examples": [
+          0.75
+        ],
+        "title": "Min Oks"
+      },
+      "min_oks_to_match": {
+        "anyOf": [
+          {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The least likeness at which a pose can be a person's at all. A person with no such pose has none, though the tool gives poses of others. Lower counts more bad poses as the person's, and takes more poses of others for them. None: the packaged value.",
+        "examples": [
+          0.1
+        ],
+        "title": "Min Oks To Match"
+      },
+      "box_share": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The share of a person's box in `reference` to take as their area. MMPose's `xtcocotools` takes 0.53 for poses without an outline. None: the column `area`.",
+        "examples": [
+          0.53
+        ],
+        "title": "Box Share"
+      },
+      "reference_box": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "What the names of that box's columns start with, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
+        "examples": [
+          ""
+        ],
+        "title": "Reference Box"
+      },
+      "only": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "A column of `reference`, such as `child`: only the people where it is above 0 count. The others still take the poses that are theirs. None: all of them.",
+        "examples": [
+          "child"
+        ],
+        "title": "Only"
+      },
+      "tolerance_s": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The most seconds between the start of a labeled frame and that of the tool's for them to be one. None: the packaged value.",
+        "examples": [
+          0.005
+        ],
+        "title": "Tolerance S"
+      },
+      "skipped": {
+        "default": "left_out",
+        "description": "What a labeled frame is that the tool did not look at, one where it has no row: `left_out` of the count, or what is labeled in it `missed`.",
+        "enum": [
+          "left_out",
+          "missed"
+        ],
+        "title": "Skipped",
+        "type": "string"
+      }
+    },
+    "required": [
+      "measure"
+    ],
+    "title": "PoseSimilarityParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy-pose-similarity": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.pose_similarity outputs",
+    "type": "object",
+    "properties": {
+      "metric": {
+        "title": "Metric",
+        "$ref": "#/$defs/Metric",
+        "description": "How alike the poses are to the labeled ones, or the share of people without one. Units: A fraction; for `oks`, 1 where every point is on its label. Resolution: One number per comparison."
+      }
+    },
+    "required": [
+      "metric"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Metric": {
+        "additionalProperties": false,
+        "description": "The value of metric `name`, in `unit`, computed over `items` items.\n\nA ratio metric carries the `numerator` and `denominator` of its `value`, so that the aggregate over several\nresults is the ratio of their sums; a metric that is not a ratio of sums carries neither. A zero denominator\n(with a zero numerator) is a result with nothing to score; `empty_value` is what the metric declares such a\nresult, and the value of an aggregate whose summed denominator is 0 (None: undefined).",
+        "properties": {
+          "format": {
+            "default": "metric@2.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "items": {
+            "minimum": 1,
+            "title": "Items",
+            "type": "integer"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Numerator"
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Denominator"
+          },
+          "empty_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Empty Value"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "unit",
+          "items"
+        ],
+        "title": "Metric",
+        "type": "object",
+        "x-senselab-format": "metric@2.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "reference",
+        "hypothesis"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy-pose-similarity",
+      "version": "1",
+      "stack": "metric",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of metrics.pose_similarity/numpy-pose-similarity: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "metrics.PoseSimilarity",
+    "function": "metrics.pose_similarity"
+  },
+  "stacks": [
+    "metric"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

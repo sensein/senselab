@@ -1,0 +1,790 @@
+{
+  "task": "text.decide",
+  "version": "1",
+  "kind": "transform",
+  "description": "Answer typed questions about a text, or about several named texts, with a probability for each answer.\n\n`probabilities` is a row per option of each question, and those of a question sum to 1. `answers` is the most\nprobable option of each question; options that share the highest probability are a row each. `levels` is, for each\n`score`, the `expected_level`: the mean of its levels, counted from 0, weighted by their probabilities. No\nthreshold is applied and nothing is decided. `size` is the tokens of the texts, those of the whole input, and the\nmost that are taken: an input over that is refused, never cut. Text without a word is refused.",
+  "limits": [
+    "Nothing is decided and no reason is given: the model writes no text.",
+    "The probabilities were not measured on speech transcripts. Measure them on texts whose answers you know before a rule reads them.",
+    "All questions are answered together: another question, or another order, can change the probabilities.",
+    "An input over 16,384 tokens, texts and questions together, is refused and never cut. To take more, give `backend_params={\"clef\": {\"max_input_tokens\": 32768}}` (`\"clef-flash\"` for the other); how well a longer text is answered is not known.",
+    "The wording of a question matters. Asked whether a text holds a name, address, or phone number, both models said yes to a text where each was replaced by a placeholder such as `[NAME]`. Told that placeholders do not count, they said no, but also when the name was left in beside the other placeholders. This was one short text: do not take a low probability as a sign that nothing personal is left.",
+    "Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an H100. A higher `max_input_tokens` needs more.",
+    "A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two runs, and Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.",
+    "The model cards state no languages, so none is refused. How well a text that is not English is answered was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and nobody checked it.",
+    "Text that holds instructions to the model can change its answers. A text with one of the model's control tokens, such as `<|im_end|>`, is refused.",
+    "On cuda, `clef-flash` is not reproducible: probabilities up to 0.0009 apart in one of several runs.",
+    "On cuda, `clef` may not be reproducible: another run may answer the same input differently, by how much is not known."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.decide'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['questions'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "Cloudflare/clef@171287b2571042abec9e7b99752aee58216b0ed0",
+        "Cloudflare/clef-flash@22b75507981345858dd152fbd9a6f8c0c4068b0a"
+      ],
+      "default": "Cloudflare/clef@171287b2571042abec9e7b99752aee58216b0ed0"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "clef",
+        "clef-flash"
+      ],
+      "stacks": [
+        "transformers"
+      ]
+    },
+    "example": {
+      "task": "text.decide",
+      "inputs": {
+        "texts": "<object>"
+      },
+      "params": {
+        "questions": [
+          {
+            "instructions": "Is a service down?",
+            "name": "outage",
+            "type": "noul"
+          }
+        ]
+      },
+      "model": "Cloudflare/clef@171287b2571042abec9e7b99752aee58216b0ed0",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.decide inputs",
+    "type": "object",
+    "properties": {
+      "texts": {
+        "title": "list[Text]",
+        "description": "The text the questions are about, in a list of one; or several texts, such as an original and its masked copy, with a name for each in `names`. Give a list of PlainText or Transcript, at least one."
+      }
+    },
+    "required": [
+      "texts"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+      "Kind": {
+        "description": "What the answers to a question are.",
+        "enum": [
+          "noul",
+          "choice",
+          "score"
+        ],
+        "title": "Kind",
+        "type": "string"
+      },
+      "Question": {
+        "additionalProperties": false,
+        "description": "One question: its `type`, what is asked, and its options, with a description each, as the type takes them.",
+        "properties": {
+          "name": {
+            "description": "A name, each once; the results name the question by it.",
+            "examples": [
+              "outage"
+            ],
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/$defs/Kind",
+            "description": "`noul`: true or false. `choice`: one of named options. `score`: one of ordered levels.",
+            "examples": [
+              "noul"
+            ]
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What is asked; the name stands for it when it is left out.",
+            "examples": [
+              "Is a service down?"
+            ],
+            "title": "Instructions"
+          },
+          "criteria": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The options. For `choice`: a description for each option's name. For `score`: a description of each level, the lowest first; the levels count from 0. For `noul`: optional descriptions of `true` and `false`.",
+            "examples": [
+              {
+                "billing": "Payments or invoices",
+                "technical": "Bugs or outages"
+              }
+            ],
+            "title": "Criteria"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "Question",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "Params of `text.decide`: the `questions`, and the `names` of the texts when there are several.",
+    "properties": {
+      "questions": {
+        "contract_probe": [
+          {
+            "name": "probe",
+            "type": "noul"
+          }
+        ],
+        "description": "The questions, all answered in one pass over the texts. The model reads them in this order, and each can change the answers to the others.",
+        "examples": [
+          [
+            {
+              "instructions": "Is a service down?",
+              "name": "outage",
+              "type": "noul"
+            }
+          ]
+        ],
+        "items": {
+          "$ref": "#/$defs/Question"
+        },
+        "minItems": 1,
+        "title": "Questions",
+        "type": "array"
+      },
+      "names": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "A name for each of `texts`, in order, which the model reads with it; it reads them sorted by name. Left out, there is one text, and it is read as it is.",
+        "examples": [
+          [
+            "message",
+            "reply"
+          ]
+        ],
+        "title": "Names"
+      }
+    },
+    "required": [
+      "questions"
+    ],
+    "title": "DecideParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "clef": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `clef` and `clef-flash`.",
+      "properties": {
+        "max_input_tokens": {
+          "description": "The most tokens the texts and the questions may have together. An input with more is refused, never cut. The default is the length the model's own code takes; a longer input needs more memory, and how well it is answered is not known.",
+          "examples": [
+            32768
+          ],
+          "minimum": 1,
+          "title": "Max Input Tokens",
+          "type": "integer",
+          "default": 16384
+        }
+      },
+      "title": "ClefParams",
+      "type": "object"
+    },
+    "clef-flash": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `clef` and `clef-flash`.",
+      "properties": {
+        "max_input_tokens": {
+          "description": "The most tokens the texts and the questions may have together. An input with more is refused, never cut. The default is the length the model's own code takes; a longer input needs more memory, and how well it is answered is not known.",
+          "examples": [
+            32768
+          ],
+          "minimum": 1,
+          "title": "Max Input Tokens",
+          "type": "integer",
+          "default": 16384
+        }
+      },
+      "title": "ClefParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.decide outputs",
+    "type": "object",
+    "properties": {
+      "probabilities": {
+        "title": "OptionProbabilities",
+        "$ref": "#/$defs/OptionProbabilities",
+        "description": "How probable each option is as the answer to its question. Those of a question sum to 1. Units: Probabilities from 0 to 1, as the model gives them. Whether they are calibrated for your questions is not known. Resolution: One row per question and option."
+      },
+      "answers": {
+        "title": "OptionProbabilities",
+        "$ref": "#/$defs/OptionProbabilities",
+        "description": "The most probable option of each question. Options that share the highest probability are a row each, so a question with two rows has no single answer. Units: Probabilities from 0 to 1. Resolution: One row per question, more on a tie."
+      },
+      "levels": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The `expected_level` of each `score`: the mean of its levels weighted by their probabilities. Without a `score` there are no rows. Units: Levels, counted from 0 for the first one given. The rows are about no time. Resolution: One row per question of the type `score`."
+      },
+      "size": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The tokens of the texts, the tokens of the whole input, and the most that are taken. Units: Tokens of the model. The row is about no time. Resolution: One row."
+      }
+    },
+    "required": [
+      "answers",
+      "levels",
+      "probabilities",
+      "size"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "OptionProbabilities": {
+        "additionalProperties": false,
+        "description": "How probable `option` is as the answer to `question`, by row, in the order the questions were asked.\n\nA question has as many rows as options are listed for it: all of them, or the most probable alone. No option is\nlisted twice for one question.",
+        "properties": {
+          "format": {
+            "default": "option-probabilities@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "question": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Question",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "option": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Option",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "probability": {
+            "description": "1-D array. One probability per row, from 0 to 1.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Probability",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          }
+        },
+        "required": [
+          "question",
+          "option",
+          "probability"
+        ],
+        "title": "OptionProbabilities",
+        "type": "object",
+        "x-senselab-format": "option-probabilities@1.0"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "clef",
+      "version": "1",
+      "stack": "transformers",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause AND Apache-2.0) AND (ISC) AND (LicenseRef-NVIDIA-Proprietary) AND (LicenseRef-NVIDIA-Software-License-Agreement) AND (MIT) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.decide/clef: 79 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "clef-flash",
+      "version": "1",
+      "stack": "transformers",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause AND Apache-2.0) AND (ISC) AND (LicenseRef-NVIDIA-Proprietary) AND (LicenseRef-NVIDIA-Software-License-Agreement) AND (MIT) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.decide/clef-flash: 79 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.Decide",
+    "function": "text.decide"
+  },
+  "stacks": [
+    "transformers"
+  ],
+  "devices": [
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "Cloudflare/clef",
+      "name": "Clef",
+      "gives": {
+        "text.decide": "probabilities of the answers you offer to a question (27B)",
+        "text.judge_masking": "a probability for each kind of detail that a masking may have left (27B)"
+      },
+      "revision": "171287b2571042abec9e7b99752aee58216b0ed0",
+      "tasks": [
+        "text.decide",
+        "text.judge_masking"
+      ],
+      "default_for": [
+        "text.decide"
+      ],
+      "backends": [
+        "clef"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Cloudflare/clef README.md and LICENSE at 171287b2571042abec9e7b99752aee58216b0ed0",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "Cloudflare/clef-flash",
+      "name": "ClefFlash",
+      "gives": {
+        "text.decide": "as Clef, faster and in less memory (9B)"
+      },
+      "revision": "22b75507981345858dd152fbd9a6f8c0c4068b0a",
+      "tasks": [
+        "text.decide"
+      ],
+      "default_for": [],
+      "backends": [
+        "clef-flash"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Cloudflare/clef-flash README.md and LICENSE at 22b75507981345858dd152fbd9a6f8c0c4068b0a",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    }
+  ],
+  "default_model": "Cloudflare/clef@171287b2571042abec9e7b99752aee58216b0ed0",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. This one is an exception: it needs an NVIDIA GPU. Why this one: Its license is Apache-2.0 and it needs no sign-up; `Cloudflare/clef-flash` needs an NVIDIA GPU too, so no other model here runs without one. No more accurate model is recorded here."
+}

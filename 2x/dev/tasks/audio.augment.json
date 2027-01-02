@@ -1,0 +1,1508 @@
+{
+  "task": "audio.augment",
+  "version": "1",
+  "kind": "transform",
+  "description": "Change a recording one way, named by `transform`, keeping its channels, rate and clock.\n\n`add_noise` adds independent noise of `color` to each channel, with nothing below `noise_low_hz`, scaled so the\nsignal-to-noise ratio over the whole recording is `snr_db`; silence, which has no ratio, is refused. `gain`\nmultiplies by `10 ** (gain_db / 20)`, `polarity` negates, `clip` holds the samples above one rail at the rail,\nthe rail a quantile of the whole recording (a rail of 0 is refused), and `shift` moves the content by `shift_s`\nseconds with zeros filling the gap, the length unchanged. The result is float and is never scaled down or cut\noff: sound above full scale stays so, and `write_audio` refuses it until told to scale or clip it. `applied`\nhas one row over the whole result, labeled with the transform, with the values used: the gain, the ratio\nachieved, the share clipped, the shift in samples or the polarity; NaN where a transform sets no such value.\n`seed` draws `add_noise` and changes nothing else.",
+  "limits": [
+    "`add_noise` refuses silence: a recording of all zeros has no signal-to-noise ratio.",
+    "The noise of `add_noise` has nothing below `noise_low_hz`, 20 Hz by default, the lower limit of hearing.",
+    "The same `seed` gives every recording of the same length and channels the same noise; give each recording its own seed where the noise must differ.",
+    "A setting of another transform is refused, not ignored, and so is a call without the transform or its setting.",
+    "`seed` affects `add_noise` only.",
+    "The result is float and is never scaled down or cut off, so sound above full scale stays above full scale: `write_audio` refuses it until you say to scale it or to clip it.",
+    "Time stretch, pitch shift and mixing two recordings at a stated ratio are not offered.",
+    "`clip` holds the largest absolute values at one rail, a quantile of the whole recording, so the rail is not full scale and the share in `applied` is the share measured, not the one asked for. A rail of 0, which would silence the recording, is refused.",
+    "`shift` by at least the recording's length gives only zeros."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'audio.augment'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['transform'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "audio.augment",
+      "inputs": {
+        "audio": "<path>"
+      },
+      "params": {
+        "transform": "polarity"
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.augment inputs",
+    "type": "object",
+    "properties": {
+      "audio": {
+        "title": "Audio",
+        "description": "The recording to change, any number of channels. Give a path to a local file, read when the call runs, or the Audio object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Audio"
+          }
+        ]
+      }
+    },
+    "required": [
+      "audio"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Audio": {
+        "additionalProperties": false,
+        "description": "A recording of one regular group named `audio` whose channels are all of type `audio`, in units of full scale.\n\nThe samples are linear and full scale is 1 (`AUDIO_UNITS`). A level in decibels or an envelope is a\n`RegularRecording`.\nHeld samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `\"content:\" +\nidentity_digest(\"audio@4\", {\"npy\": npy_digest(\"npy@1\", <the (channels, samples) data>),\n\"sampling_rate\": rate, \"channels\": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held\nwith its file's stamp) is `\"content:\" + identity_digest(\"audio-file@1\", {\"content\": <the root of the file's content\nidentity>, \"channels\": <each ChannelInfo's model_dump()>})`, so relabelled channels are another identity.",
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at one rate, held in `data` `(channels, samples)` or read from the sound file `source`.\n\nExactly one of `data` and `source` is given. A source group carries `source_stamp`, the stamp a\n`SourceReader` took of the file; validation reads no file. The stamp's layout and rate must match the\ndeclared channel count and rate. Samples are decoded only by `read` through a reader, which\nchecks the file still has the stamp, content included. A held group carries a file's stamp only as\n`decoded_from` builds it: with `decoded`, the `npy@1` digest of the samples the reader decoded, which\nthe held samples must still have; it is then identified as that file is.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "sampling_rate": {
+                      "exclusiveMinimum": 0,
+                      "title": "Sampling Rate",
+                      "type": "number"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                          "items": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "properties": {
+                            "dtype": {
+                              "type": "string"
+                            },
+                            "shape": {
+                              "items": {
+                                "type": "integer"
+                              },
+                              "type": "array"
+                            },
+                            "values": {
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "dtype",
+                            "shape",
+                            "values"
+                          ],
+                          "type": [
+                            "array",
+                            "object"
+                          ],
+                          "x-senselab-ndim": 2
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Data"
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Source"
+                    },
+                    "source_stamp": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "description": "What a sound file was when a reader opened it: its `FileStamp`, the layout of its samples.\n\n`header` is `value_digest(\"soundfile.info\", {frames, channels, samplerate, format, subtype})`;\n`frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel\nlayout the stamp was taken under, so a stamp of the same file under another layout is another stamp.",
+                          "properties": {
+                            "size": {
+                              "minimum": 0,
+                              "title": "Size",
+                              "type": "integer"
+                            },
+                            "header": {
+                              "minLength": 1,
+                              "title": "Header",
+                              "type": "string"
+                            },
+                            "chunk_size": {
+                              "minimum": 1,
+                              "title": "Chunk Size",
+                              "type": "integer"
+                            },
+                            "chunks": {
+                              "items": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "title": "Chunks",
+                              "type": "array"
+                            },
+                            "content": {
+                              "pattern": "^[0-9a-f]{64}$",
+                              "title": "Content",
+                              "type": "string"
+                            },
+                            "mtime_ns": {
+                              "title": "Mtime Ns",
+                              "type": "integer"
+                            },
+                            "inode": {
+                              "minimum": 0,
+                              "title": "Inode",
+                              "type": "integer"
+                            },
+                            "device": {
+                              "minimum": 0,
+                              "title": "Device",
+                              "type": "integer"
+                            },
+                            "frames": {
+                              "minimum": 0,
+                              "title": "Frames",
+                              "type": "integer"
+                            },
+                            "channels": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                                "properties": {
+                                  "name": {
+                                    "minLength": 1,
+                                    "title": "Name",
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "minLength": 1,
+                                    "title": "Type",
+                                    "type": "string"
+                                  },
+                                  "units": {
+                                    "minLength": 1,
+                                    "title": "Units",
+                                    "type": "string"
+                                  },
+                                  "placement": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Placement"
+                                  },
+                                  "reference": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Reference"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "type",
+                                  "units"
+                                ],
+                                "title": "ChannelInfo",
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "title": "Channels",
+                              "type": "array"
+                            },
+                            "sampling_rate": {
+                              "exclusiveMinimum": 0,
+                              "title": "Sampling Rate",
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "size",
+                            "header",
+                            "chunk_size",
+                            "chunks",
+                            "content",
+                            "mtime_ns",
+                            "inode",
+                            "device",
+                            "frames",
+                            "channels",
+                            "sampling_rate"
+                          ],
+                          "title": "SourceStamp",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "decoded": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Decoded"
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "sampling_rate"
+                  ],
+                  "title": "RegularGroup",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at the strictly increasing times `timestamps_ns`, one per `data` column.\n\nA NaN in `data` marks a sample missing from its channel at that time.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "timestamps_ns": {
+                      "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Timestamps Ns",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 1,
+                      "x-senselab-unit": "ns"
+                    },
+                    "data": {
+                      "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                      "items": {
+                        "items": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Data",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 2
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "timestamps_ns",
+                    "data"
+                  ],
+                  "title": "IrregularGroup",
+                  "type": "object"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "minLength": 1
+            },
+            "title": "Groups",
+            "type": "object"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "anchor",
+          "identity"
+        ],
+        "title": "Audio",
+        "type": "object"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `audio.augment`: the `transform` and only the settings it takes, plus the `seed` of its draws.",
+    "properties": {
+      "transform": {
+        "contract_probe": "gain",
+        "description": "The change to make: `add_noise`, `gain`, `polarity`, `clip` or `shift`.",
+        "enum": [
+          "add_noise",
+          "gain",
+          "polarity",
+          "clip",
+          "shift"
+        ],
+        "examples": [
+          "polarity"
+        ],
+        "title": "Transform",
+        "type": "string"
+      },
+      "color": {
+        "default": "white",
+        "description": "The color of `add_noise`: `white`, `pink`, `brown`, `blue` or `violet`.",
+        "enum": [
+          "white",
+          "pink",
+          "brown",
+          "blue",
+          "violet"
+        ],
+        "examples": [
+          "pink"
+        ],
+        "title": "Color",
+        "type": "string"
+      },
+      "snr_db": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Signal-to-noise ratio of `add_noise` in dB, over the whole recording.",
+        "examples": [
+          5.0
+        ],
+        "title": "Snr Db"
+      },
+      "seed": {
+        "default": 0,
+        "description": "The seed of `add_noise`; the same seed gives the same noise on every computer.",
+        "examples": [
+          42
+        ],
+        "minimum": 0,
+        "title": "Seed",
+        "type": "integer"
+      },
+      "noise_low_hz": {
+        "default": 20.0,
+        "description": "The lowest frequency of the noise of `add_noise`, in Hz; it has nothing below. Must be below half the rate.",
+        "examples": [
+          20.0
+        ],
+        "minimum": 0.0,
+        "title": "Noise Low Hz",
+        "type": "number"
+      },
+      "gain_db": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "contract_probe": 6.0,
+        "default": null,
+        "description": "Gain of `gain` in dB; 0 leaves the samples as they are.",
+        "examples": [
+          6.0
+        ],
+        "title": "Gain Db"
+      },
+      "clip_share": {
+        "anyOf": [
+          {
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Share of samples `clip` moves to the rail, a quantile of the absolute values.",
+        "examples": [
+          0.2
+        ],
+        "title": "Clip Share"
+      },
+      "shift_s": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Seconds `shift` moves the content by: positive later, negative earlier, zeros fill the gap.",
+        "examples": [
+          0.01
+        ],
+        "title": "Shift S"
+      }
+    },
+    "required": [
+      "transform"
+    ],
+    "title": "AugmentParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.augment outputs",
+    "type": "object",
+    "properties": {
+      "audio": {
+        "title": "Audio",
+        "$ref": "#/$defs/Audio",
+        "description": "The recording with one change, named by `transform`, at its rate and length. Every channel gets the same change; `add_noise` draws its noise independently per channel. Units: Audio samples, in full scale, as the input. Resolution: Sample by sample, on the input's clock."
+      },
+      "applied": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "One row over the whole result, labeled with the transform, with the values used: `gain_db`, `snr_db` (the ratio achieved), `clip_share` (the share clipped), `shift_samples` or `polarity`. NaN where a transform sets no such value. Units: `dB` for `gain_db` and `snr_db`, `1` for `clip_share` and `polarity`, `samples` for `shift_samples`. Resolution: One row over the whole recording."
+      }
+    },
+    "required": [
+      "applied",
+      "audio"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Audio": {
+        "additionalProperties": false,
+        "description": "A recording of one regular group named `audio` whose channels are all of type `audio`, in units of full scale.\n\nThe samples are linear and full scale is 1 (`AUDIO_UNITS`). A level in decibels or an envelope is a\n`RegularRecording`.\nHeld samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `\"content:\" +\nidentity_digest(\"audio@4\", {\"npy\": npy_digest(\"npy@1\", <the (channels, samples) data>),\n\"sampling_rate\": rate, \"channels\": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held\nwith its file's stamp) is `\"content:\" + identity_digest(\"audio-file@1\", {\"content\": <the root of the file's content\nidentity>, \"channels\": <each ChannelInfo's model_dump()>})`, so relabelled channels are another identity.",
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at one rate, held in `data` `(channels, samples)` or read from the sound file `source`.\n\nExactly one of `data` and `source` is given. A source group carries `source_stamp`, the stamp a\n`SourceReader` took of the file; validation reads no file. The stamp's layout and rate must match the\ndeclared channel count and rate. Samples are decoded only by `read` through a reader, which\nchecks the file still has the stamp, content included. A held group carries a file's stamp only as\n`decoded_from` builds it: with `decoded`, the `npy@1` digest of the samples the reader decoded, which\nthe held samples must still have; it is then identified as that file is.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "sampling_rate": {
+                      "exclusiveMinimum": 0,
+                      "title": "Sampling Rate",
+                      "type": "number"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                          "items": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "properties": {
+                            "dtype": {
+                              "type": "string"
+                            },
+                            "shape": {
+                              "items": {
+                                "type": "integer"
+                              },
+                              "type": "array"
+                            },
+                            "values": {
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "dtype",
+                            "shape",
+                            "values"
+                          ],
+                          "type": [
+                            "array",
+                            "object"
+                          ],
+                          "x-senselab-ndim": 2
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Data"
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Source"
+                    },
+                    "source_stamp": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "description": "What a sound file was when a reader opened it: its `FileStamp`, the layout of its samples.\n\n`header` is `value_digest(\"soundfile.info\", {frames, channels, samplerate, format, subtype})`;\n`frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel\nlayout the stamp was taken under, so a stamp of the same file under another layout is another stamp.",
+                          "properties": {
+                            "size": {
+                              "minimum": 0,
+                              "title": "Size",
+                              "type": "integer"
+                            },
+                            "header": {
+                              "minLength": 1,
+                              "title": "Header",
+                              "type": "string"
+                            },
+                            "chunk_size": {
+                              "minimum": 1,
+                              "title": "Chunk Size",
+                              "type": "integer"
+                            },
+                            "chunks": {
+                              "items": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "title": "Chunks",
+                              "type": "array"
+                            },
+                            "content": {
+                              "pattern": "^[0-9a-f]{64}$",
+                              "title": "Content",
+                              "type": "string"
+                            },
+                            "mtime_ns": {
+                              "title": "Mtime Ns",
+                              "type": "integer"
+                            },
+                            "inode": {
+                              "minimum": 0,
+                              "title": "Inode",
+                              "type": "integer"
+                            },
+                            "device": {
+                              "minimum": 0,
+                              "title": "Device",
+                              "type": "integer"
+                            },
+                            "frames": {
+                              "minimum": 0,
+                              "title": "Frames",
+                              "type": "integer"
+                            },
+                            "channels": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                                "properties": {
+                                  "name": {
+                                    "minLength": 1,
+                                    "title": "Name",
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "minLength": 1,
+                                    "title": "Type",
+                                    "type": "string"
+                                  },
+                                  "units": {
+                                    "minLength": 1,
+                                    "title": "Units",
+                                    "type": "string"
+                                  },
+                                  "placement": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Placement"
+                                  },
+                                  "reference": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Reference"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "type",
+                                  "units"
+                                ],
+                                "title": "ChannelInfo",
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "title": "Channels",
+                              "type": "array"
+                            },
+                            "sampling_rate": {
+                              "exclusiveMinimum": 0,
+                              "title": "Sampling Rate",
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "size",
+                            "header",
+                            "chunk_size",
+                            "chunks",
+                            "content",
+                            "mtime_ns",
+                            "inode",
+                            "device",
+                            "frames",
+                            "channels",
+                            "sampling_rate"
+                          ],
+                          "title": "SourceStamp",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "decoded": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Decoded"
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "sampling_rate"
+                  ],
+                  "title": "RegularGroup",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at the strictly increasing times `timestamps_ns`, one per `data` column.\n\nA NaN in `data` marks a sample missing from its channel at that time.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "timestamps_ns": {
+                      "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Timestamps Ns",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 1,
+                      "x-senselab-unit": "ns"
+                    },
+                    "data": {
+                      "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                      "items": {
+                        "items": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Data",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 2
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "timestamps_ns",
+                    "data"
+                  ],
+                  "title": "IrregularGroup",
+                  "type": "object"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "minLength": 1
+            },
+            "title": "Groups",
+            "type": "object"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "anchor",
+          "identity"
+        ],
+        "title": "Audio",
+        "type": "object"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.augment/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "audio.Augment",
+    "function": "audio.augment"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

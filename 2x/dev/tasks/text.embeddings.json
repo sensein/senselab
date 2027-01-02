@@ -1,0 +1,581 @@
+{
+  "task": "text.embeddings",
+  "version": "1",
+  "kind": "transform",
+  "description": "Embed a text in the space of the model that produced it: one `Embedding` for the text, or a turn given as it.\n\nWhen `pool` or `normalize` is not given, it is what the model's repository states (`modules.json` and the pooling\nmodule's `config.json`); a model that states none this task has is refused with a message that says which to give.\n`mean`, `cls` and `last` give one vector in `embedding` and `tokens` is `Absent` (`not-requested`); `none` gives one\nvector per token in `tokens`, the special tokens the model adds included, and `embedding` is `Absent`. The rows of\na text read in windows are those of each window in turn, so shared and special tokens appear once per window. A\nblank text gives `Absent` (`too-short`) in both.\nMap over the texts of a transcript's turns to get one vector per turn. A text longer than the model takes is\nwindowed as `text.classify` windows it, or cut to its first window with `long_text=\"truncate\"`.",
+  "limits": [
+    "Accuracy is not evaluated.",
+    "`pool` and `normalize`, when not given, are what the model's repository states, and a model that states none that this tool has is refused until they are given.",
+    "Scores named here are from the MTEB leaderboard (https://huggingface.co/spaces/mteb/leaderboard, 2027-01-02), English v2 and then multilingual v2. They are for written text, not transcribed talk.",
+    "google/embeddinggemma-2 (67.5, 60.5) is multilingual, means its tokens, normalizes, and takes 8192 tokens at once. Its authors advise an `instruction`: `task: sentence similarity | query: ` to compare texts, `task: search result | query: ` for search queries, `title: none | text: ` for the documents searched. Its authors describe its training data only broadly, so its sources are unknown. Its card says deployments must follow the Gemma Prohibited Use Policy (https://ai.google.dev/gemma/prohibited_use_policy).",
+    "ibm-granite/granite-embedding-small-english-r2 (61.1), the smallest openly licensed one, is for English, for computers with little memory. It pools the first token, does not normalize, takes 8192 tokens, and asks no instruction.",
+    "Qwen/Qwen3-Embedding-0.6B (70.5, 64.3) is multilingual, pools the last token, normalizes, and takes 32768 tokens. Its authors advise an `instruction` before search queries only: `Instruct: Given a web search query, retrieve relevant passages that answer the query`, a line break, and `Query:`. Its paper lists MS MARCO, whose terms are non-commercial, among the training data, so it is refused until you accept it: `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={\"Qwen/Qwen3-Embedding-0.6B\"})))`.",
+    "microsoft/harrier-oss-v1-270m (67.7, 66.5) is multilingual, pools the last token, normalizes, and takes 32768 tokens. Its authors say queries need an `instruction`: `Instruct: ` and the task in one sentence, a line break, and `Query: `; documents need nothing. The leaderboard lists MS MARCO among its training data, so it is refused until you accept it: `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={\"microsoft/harrier-oss-v1-270m\"})))`.",
+    "sentence-transformers/all-MiniLM-L6-v2 (59.0) is for English, takes 256 tokens and normalizes its mean over the tokens. Its card names training data with non-commercial terms, so it is refused until you accept it: `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={\"sentence-transformers/all-MiniLM-L6-v2\"})))`.",
+    "Vectors made with and without an `instruction`, or with different ones, are not to be compared. A text read in windows holds the instruction in the first only.",
+    "A longer text is embedded in windows, whose vectors are averaged by their token counts; `sentence-transformers` cuts it instead, as `long_text=\"truncate\"` does.",
+    "Only the last layer is given.",
+    "A blank text has no vector."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.embeddings'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e",
+        "ibm-granite/granite-embedding-small-english-r2@2ab6fa8ea2d674564defd37171ae19079b864b33",
+        "sentence-transformers/all-MiniLM-L6-v2@1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+        "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+        "microsoft/harrier-oss-v1-270m@31de22b673913c7d658c0f03f792d77c2dcf8ebd"
+      ],
+      "default": "google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ]
+    },
+    "example": {
+      "task": "text.embeddings",
+      "inputs": {
+        "text": "<text>"
+      },
+      "params": {},
+      "model": "google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.embeddings inputs",
+    "type": "object",
+    "properties": {
+      "text": {
+        "title": "Text",
+        "description": "The text to embed, such as an utterance or a turn. Give the text itself as a string (not a path), or a PlainText.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "the text itself"
+          },
+          {
+            "$ref": "#/$defs/PlainText"
+          }
+        ]
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "PlainText": {
+        "additionalProperties": false,
+        "description": "Text held in canonical form (`canonical_text`), identified by its content.\n\n`identity` is `\"content:\" + value_digest(IDENTITY_TYPE, {\"content\": content})`, derived by validation:\nomitted, it is filled in; supplied, it must equal the derived one.",
+        "properties": {
+          "format": {
+            "default": "text@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "identity"
+        ],
+        "title": "PlainText",
+        "type": "object",
+        "x-senselab-format": "text@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `text.embeddings`: pooling, normalization, the instruction before a text, and long texts.",
+    "properties": {
+      "long_text": {
+        "default": "window",
+        "description": "A text longer than the model takes is embedded in windows that cover it (`window`), their vectors combined by their token counts, or on its first window alone (`truncate`).",
+        "enum": [
+          "window",
+          "truncate"
+        ],
+        "examples": [
+          "truncate"
+        ],
+        "title": "Long Text",
+        "type": "string"
+      },
+      "overlap_tokens": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Tokens each window shares with the one before it, 64 when none are given; under the tokens the model takes. Not taken with `truncate`.",
+        "examples": [
+          128
+        ],
+        "title": "Overlap Tokens"
+      },
+      "pool": {
+        "anyOf": [
+          {
+            "enum": [
+              "mean",
+              "cls",
+              "last",
+              "none"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "`mean`: the mean over the real tokens of the output layer; `cls`: the first token; `last`: the last real token; `none`: no pooling, one vector per real token in `tokens`, and `embedding` is `Absent`. When not given: the model's own, as its repository states it.",
+        "examples": [
+          "cls"
+        ],
+        "title": "Pool"
+      },
+      "normalize": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Divide each vector by its length. When not given: the model's own for a text vector, as its repository states it, and off for `none`, the token vectors as the model gives them.",
+        "examples": [
+          false
+        ],
+        "title": "Normalize"
+      },
+      "instruction": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Text put before each input, as some models advise, such as a task prefix. Vectors made with and without one, or with different ones, are not to be compared. A text read in windows holds it in the first only.",
+        "examples": [
+          "task: sentence similarity | query: "
+        ],
+        "title": "Instruction"
+      }
+    },
+    "title": "TextEmbeddingsParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "transformers": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.embeddings outputs",
+    "type": "object",
+    "properties": {
+      "embedding": {
+        "title": "Embedding",
+        "$ref": "#/$defs/Embedding",
+        "description": "A vector that places one text in the model's space: texts with similar meaning are close. Units: None; of length 1 when the model or `normalize=True` says so, else as pooled. Compare two by cosine similarity, as `audio.speaker_similarity` does. Resolution: One vector per text."
+      },
+      "tokens": {
+        "title": "EmbeddingRows",
+        "$ref": "#/$defs/EmbeddingRows",
+        "description": "One vector per token of the text, from the model's last layer, when `pool` is `none`. Units: None; as the model gives them unless `normalize=True`. Resolution: One row per token, the special tokens the model adds included. A text read in windows gives the rows of each window in turn, so shared tokens appear twice. Rows carry no token text or position."
+      }
+    },
+    "required": [
+      "embedding",
+      "tokens"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Embedding": {
+        "additionalProperties": false,
+        "description": "A finite 1-D `vector` in `space`, the resolved identity of the model that produced it.",
+        "properties": {
+          "format": {
+            "default": "embedding@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "vector": {
+            "description": "1-D array. The embedding's finite components.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Vector",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "space": {
+            "minLength": 1,
+            "title": "Space",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vector",
+          "space"
+        ],
+        "title": "Embedding",
+        "type": "object",
+        "x-senselab-format": "embedding@1.0"
+      },
+      "EmbeddingRows": {
+        "additionalProperties": false,
+        "description": "Embeddings in one `space`, a row of `vectors` for each thing embedded, such as each face of a video.\n\nA thing without an embedding keeps its row: `missing` has a cause for it, one a content `Absent` may have, and\nits vector is NaN throughout. `missing` is None for every other row, whose vector is not all zeros. There may be\nno rows. The rows of a second output of the same things, such as the faces' times and boxes, are declared the same\n(`TaskSpec.same_rows`), which compares their number: two orders of as many rows are not told apart.",
+        "properties": {
+          "format": {
+            "default": "embedding-rows@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "vectors": {
+            "description": "2-D array. One embedding per row; a row of NaN is a missing one.",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Vectors",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 2
+          },
+          "missing": {
+            "items": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "space": {
+            "minLength": 1,
+            "title": "Space",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vectors",
+          "missing",
+          "space"
+        ],
+        "title": "EmbeddingRows",
+        "type": "object",
+        "x-senselab-format": "embedding-rows@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "transformers",
+      "version": "1",
+      "stack": "transformers",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.embeddings/transformers: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.Embeddings",
+    "function": "text.embeddings"
+  },
+  "stacks": [
+    "transformers"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "google/embeddinggemma-2",
+      "name": "EmbeddingGemma2",
+      "gives": {
+        "text.embeddings": "a vector of 768 numbers for a text, or one for each token"
+      },
+      "revision": "f9972ac22e696a105c482202646979e33e4b5a1e",
+      "tasks": [
+        "text.embeddings"
+      ],
+      "default_for": [
+        "text.embeddings"
+      ],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "google/embeddinggemma-2 README.md at f9972ac22e696a105c482202646979e33e4b5a1e",
+        "verified": {
+          "date": "2027-01-02",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "ibm-granite/granite-embedding-small-english-r2",
+      "name": "GraniteEmbeddingSmallR2",
+      "gives": {
+        "text.embeddings": "a vector of 384 numbers for a text, or one for each token"
+      },
+      "revision": "2ab6fa8ea2d674564defd37171ae19079b864b33",
+      "tasks": [
+        "text.embeddings"
+      ],
+      "default_for": [],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "ibm-granite/granite-embedding-small-english-r2 README.md at 2ab6fa8ea2d674564defd37171ae19079b864b33",
+        "verified": {
+          "date": "2027-01-02",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "sentence-transformers/all-MiniLM-L6-v2",
+      "name": "AllMiniLML6V2",
+      "gives": {
+        "text.embeddings": "a vector of 384 numbers for a text, or one for each token"
+      },
+      "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+      "tasks": [
+        "text.embeddings"
+      ],
+      "default_for": [],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "sentence-transformers/all-MiniLM-L6-v2 README.md at 1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+        "verified": {
+          "date": "2027-01-01",
+          "how": "hf-card"
+        }
+      },
+      "unclear": "its card names among the training data MS MARCO, whose terms allow non-commercial research only (https://microsoft.github.io/msmarco/)"
+    },
+    {
+      "id": "Qwen/Qwen3-Embedding-0.6B",
+      "name": "Qwen3Embedding0_6B",
+      "gives": {
+        "text.embeddings": "a vector of 1024 numbers for a text, or one for each token"
+      },
+      "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+      "tasks": [
+        "text.embeddings"
+      ],
+      "default_for": [],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Qwen/Qwen3-Embedding-0.6B README.md at 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+        "verified": {
+          "date": "2027-01-02",
+          "how": "hf-card"
+        }
+      },
+      "unclear": "its paper (arXiv 2506.05176, Table 6) lists MS MARCO among the training data, whose terms allow non-commercial research only (https://microsoft.github.io/msmarco/)"
+    },
+    {
+      "id": "microsoft/harrier-oss-v1-270m",
+      "name": "Harrier270M",
+      "gives": {
+        "text.embeddings": "a vector of 640 numbers for a text, or one for each token"
+      },
+      "revision": "31de22b673913c7d658c0f03f792d77c2dcf8ebd",
+      "tasks": [
+        "text.embeddings"
+      ],
+      "default_for": [],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "MIT",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "microsoft/harrier-oss-v1-270m README.md at 31de22b673913c7d658c0f03f792d77c2dcf8ebd",
+        "verified": {
+          "date": "2027-01-02",
+          "how": "hf-card"
+        }
+      },
+      "unclear": "the MTEB leaderboard (https://huggingface.co/spaces/mteb/leaderboard, 2027-01-02) lists MS MARCO among its training data, whose terms allow non-commercial research only (https://microsoft.github.io/msmarco/)"
+    }
+  ],
+  "default_model": "google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. Why this one: Apache-2.0 and no sign-up; 67.5 English v2 and 60.5 multilingual v2 on the MTEB leaderboard (https://huggingface.co/spaces/mteb/leaderboard, 2027-01-02, written text). Its authors describe the training data only broadly, so its sources are unknown, and say deployments must follow the Gemma Prohibited Use Policy. senselab has not evaluated it. No more accurate model is recorded here."
+}

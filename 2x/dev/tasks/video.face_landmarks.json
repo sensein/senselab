@@ -1,0 +1,1010 @@
+{
+  "task": "video.face_landmarks",
+  "version": "6",
+  "kind": "transform",
+  "description": "Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.\n\n`tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row\nwithout columns being the whole frame. Without `tiles`, it is one tile, `T0`, for the whole video, which is\nright for a video of one camera. Give it for a recorded call, whose picture shows several cameras. Rows with\ncolumns, but not `x`, `y`, `width` and `height`, are refused. `faces` has a row per face, tile, and analyzed frame,\nlabeled by the tile, from the frame's time to the next one's. A tile with no face measured is one row with\n`face_present` 0 and its measures missing (NaN); a frame that was not analyzed has no row. The frames looked at are\nthe first at or after each instant of the rate `fps`, 8 frames a second when none is given, or every frame of a\nslower video.\n\nNothing says who a face is: the rows of a tile are in the model's order, which can change from frame to frame, and\nrows of one tile overlap in time when it has several faces. To take one of them, choose by its box. Joining these\nrows with those of `video.facial_affect` by tile and time alone can mix two people: each task has the boxes of its\nown model, and this one misses small faces that the other finds, as said below.\n\nEvery face the model finds is measured, and nothing is smoothed over time. The backend's `num_faces` sets a limit.\nThe model then follows the faces it found first and looks for no other while it has that many, even beside larger\nones; it takes others afterwards without a sign but their boxes, and a frame in which it loses them can have no face\nmeasured although `n_faces` counts some. With 1 it also smooths the measures over time, which assumes that a tile\nhas one person. When a tile had more faces than the limit, the result's record says in how many frames\n(`frames_over_num_faces`, under `senselab:validation`).\n\nThe columns are `face_present`; `n_faces`, the number of faces the model could find in the tile, measured or not, so\nthat 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `motion_energy` (the\ntile's mean change in brightness since its frame before, 0 to 1; missing where it has none before), the head's\n`head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees, against the line\nfrom the face to the camera (0, 0, 0 is a face turned to the camera, wherever in the picture it is), its position\n`head_x` (to the image's right), `head_y` (up), `head_z` (negative in front) in cm from the camera, the face's box\nin pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths from\nthe middle of the eye's corners (`eye_horizontal` along the line between them, to the person's left; `eye_vertical`\nacross it, toward the chin), `mouth_aspect` (opening over width), and the model's\n52 blendshapes, 0 to 1, by their own names.\n\nThe result's record, under `senselab:validation`, says how much time of the tiles was covered\n(`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too\nlate (`late_frames`) or one after a frame that reads just too early (`passed_over`), and where.\n\nA rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`\nare read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation\nthat changes is refused. Frames of another size are measured at the first frame's; another shape is refused, and so\nis a box that is not inside the frame.\n\nEach tile is one camera's picture, from its own place and with its own lens. Do not compare positions or sizes\nbetween tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but\neach picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.\n\nFor a call, take the tiles from `video.tiles`, and look at them before you use them.\n\nLimit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign: of\nrendered faces in whole pictures of 1280 x 720 it found 13 % at a `tile_width` of 640. One\nphotograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's\nlonger side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.\n\nThe head's angles and position are fitted to the mesh points' places in the picture (not to MediaPipe's depth) by\na camera whose picture is the whole tile and spans `long_side_fov_deg` degrees along its longer side, the backend's\nsetting, 67 unless given. A head for which no pose fits has no angles and no position (NaN). The accuracy, and\nwhat a wrong field of view costs, are on the task's page (`video.face_landmarks`).\n\nLimit: do not give boxes of faces as `tiles`: each would be taken for the whole picture of a camera, and the\nangles would be against the line to another camera.\n\nLimit: the size of the smallest face was found on one photograph of one adult, and dark scenes and side views were\nnot tested.\n\nLimit: `mediapipe` has no build for Linux on ARM (aarch64) or for Macs with an Intel processor. A plan for such a\nhost is accepted all the same. It fails when the env is built or its worker starts, before any video is read.\n\nLimit: memory grows slowly with the length of the video and the size of its file. Two tiles at 10 frames a second\ntook 208 MB for 3 minutes and 386 MB for an hour.",
+  "limits": [
+    "Small faces are neither counted nor measured (13 % of the rendered ones in whole pictures of 1280 x 720 were found at a `tile_width` of 640): one photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.",
+    "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
+    "With a limit, the backend's `num_faces`, the model follows the faces it has and looks for no other while it has that many; a frame in which it loses them can have none measured. With 1 it also smooths the measures over time, which assumes one person in the tile. The result's record counts the frames of a tile with more faces than the limit (`frames_over_num_faces`).",
+    "Several faces in a tile are several rows, in no order that says who is who; to take one, choose by its box. Do not join the rows of `video.face_landmarks` and `video.facial_affect` by tile and time alone there: each has the boxes of its own model.",
+    "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.",
+    "The head's angles are against the line from the face to the camera, fitted for a camera that spans `long_side_fov_deg` (67 unless set) along the tile's longer side. On 432 faces of FairFace turned to places up to 35 degrees off the middle, with each view's own value, they changed by 2.2 degrees in the median and 7.3 at the 90th percentile (with 67 for views of 79 to 121 degrees: 3.4 and 8.1; MediaPipe's own angles: 10.8 and 18.0).",
+    "On rendered heads, whole views of 1280 x 720, yaw was off by 1.9 and 5.9 degrees, and pitch by 3.7 and 8.5 after a fixed offset is removed: pitch reads low by 6 to 7 degrees on them. No pictures of real children with known angles were available.",
+    "A wrong field of view, for a face 20 degrees to the side: a camera of 49 degrees taken as 67 is 2.1 degrees off in yaw and gives 73 % of the distance; one of 95 is 1.4 degrees off and gives 159 %. The distance also assumes a face of standard size.",
+    "To find your camera's value, from the focal length f in 35 mm terms of its specification, for a phone's full-width video: `2 * atan(17.3 / f)`; from a 16:9 webcam's diagonal d: `2 * atan(0.872 * tan(d / 2))`.",
+    "`eye_horizontal` and `eye_vertical` are along and across the line between the eye's corners, so a tilted head reads as an upright one. Far off the middle of the picture the eye is seen at an angle: on a made eye they shift the gaze by up to 1.9 degrees 20 degrees off and 6 at 35.",
+    "Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.",
+    "The smallest size was found on one photograph of one adult; dark scenes and side views were not tested.",
+    "No build for Linux on ARM or for Macs with an Intel processor.",
+    "The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate at which no new frame was there and the one before was still on screen; `late_frames`, instants whose frame may be one too late, by the rounding of the frame times; `passed_over`, instants that a frame is just too early for, so that the next one was taken; `covered_ns`, nanoseconds that the frames read cover; `frames_over_num_faces`, frames in which a tile had more faces than `num_faces`."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.face_landmarks'",
+      "task_version": "optional; the declared version, '6'",
+      "inputs": "one value per input port, as each port's description says; one not in `required` may be left out",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "litert-community/MediaPipe-FaceLandmarker@cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1"
+      ],
+      "default": "litert-community/MediaPipe-FaceLandmarker@cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "mediapipe"
+      ],
+      "stacks": [
+        "mediapipe"
+      ]
+    },
+    "example": {
+      "task": "video.face_landmarks",
+      "inputs": {
+        "video": "<path>"
+      },
+      "params": {},
+      "model": "litert-community/MediaPipe-FaceLandmarker@cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.face_landmarks inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "The video that shows the faces. Give a path to a local file, read when the call runs, or the Video object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      },
+      "tiles": {
+        "title": "Intervals",
+        "description": "May be left out. Without it, the whole frame is one tile: right for one camera, wrong for a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@7`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of a task that reads the tiles of a video at a rate: `fps`, kept as an exact ratio.",
+    "properties": {
+      "fps": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "contract_probe": "5",
+        "default": null,
+        "description": "Take the first frame at or after each instant of this rate, by the frames' own times and each frame once: a ratio such as `10000/1001`, or an int or float (`5`, `12.5`), kept as the reduced fraction. A rate that divides a constant frame rate takes every `d`th frame; one above the frame rate takes every frame. None: the backend's `max_fps`.",
+        "examples": [
+          "15/2"
+        ],
+        "title": "Fps"
+      }
+    },
+    "title": "TileParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "mediapipe": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "LandmarksSettings": {
+          "additionalProperties": false,
+          "description": "What shapes the measures: `max_fps`, the tile widths, the camera and the Face Landmarker's options.",
+          "properties": {
+            "max_fps": {
+              "default": 8.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 640,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "long_side_fov_deg": {
+              "default": 67.0,
+              "description": "The degrees that the camera of a tile spans along the longer side of the tile (its width, or its height for an upright one). The head's angles and position are fitted with it.",
+              "exclusiveMaximum": 180,
+              "exclusiveMinimum": 0,
+              "title": "Long Side Fov Deg",
+              "type": "number"
+            },
+            "motion_width": {
+              "default": 160,
+              "description": "The width in pixels, about, that each tile is thinned to for `motion_energy`.",
+              "minimum": 1,
+              "title": "Motion Width",
+              "type": "integer"
+            },
+            "num_faces": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The most faces measured in a tile; None: every face the model finds. With a limit the model follows the faces it found first, looks for no other while it has that many, and can measure none in a frame in which it loses them. With 1 it also smooths the measures over time: for a tile with one person. The result says in how many frames a tile had more faces than that (`frames_over_num_faces`).",
+              "title": "Num Faces"
+            },
+            "min_face_detection_confidence": {
+              "default": 0.5,
+              "description": "The score from which the model's detector takes a face for one, also for `n_faces`.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Min Face Detection Confidence",
+              "type": "number"
+            },
+            "min_face_presence_confidence": {
+              "default": 0.5,
+              "description": "The score of the mesh below which the model looks for the face again.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Min Face Presence Confidence",
+              "type": "number"
+            },
+            "min_tracking_confidence": {
+              "default": 0.5,
+              "description": "The overlap, as intersection over union, from which a face is taken for the one in the frame before.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Min Tracking Confidence",
+              "type": "number"
+            }
+          },
+          "required": [
+            "max_fps",
+            "tile_width",
+            "long_side_fov_deg",
+            "motion_width",
+            "num_faces",
+            "min_face_detection_confidence",
+            "min_face_presence_confidence",
+            "min_tracking_confidence"
+          ],
+          "title": "LandmarksSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `mediapipe`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "What shapes the measures: `max_fps`, the tile widths, the camera and the Face Landmarker's options.",
+          "properties": {
+            "max_fps": {
+              "default": 8.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 640,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "long_side_fov_deg": {
+              "default": 67.0,
+              "description": "The degrees that the camera of a tile spans along the longer side of the tile (its width, or its height for an upright one). The head's angles and position are fitted with it.",
+              "exclusiveMaximum": 180,
+              "exclusiveMinimum": 0,
+              "title": "Long Side Fov Deg",
+              "type": "number"
+            },
+            "motion_width": {
+              "default": 160,
+              "description": "The width in pixels, about, that each tile is thinned to for `motion_energy`.",
+              "minimum": 1,
+              "title": "Motion Width",
+              "type": "integer"
+            },
+            "num_faces": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The most faces measured in a tile; None: every face the model finds. With a limit the model follows the faces it found first, looks for no other while it has that many, and can measure none in a frame in which it loses them. With 1 it also smooths the measures over time: for a tile with one person. The result says in how many frames a tile had more faces than that (`frames_over_num_faces`).",
+              "title": "Num Faces"
+            },
+            "min_face_detection_confidence": {
+              "default": 0.5,
+              "description": "The score from which the model's detector takes a face for one, also for `n_faces`.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Min Face Detection Confidence",
+              "type": "number"
+            },
+            "min_face_presence_confidence": {
+              "default": 0.5,
+              "description": "The score of the mesh below which the model looks for the face again.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Min Face Presence Confidence",
+              "type": "number"
+            },
+            "min_tracking_confidence": {
+              "default": 0.5,
+              "description": "The overlap, as intersection over union, from which a face is taken for the one in the frame before.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Min Tracking Confidence",
+              "type": "number"
+            }
+          },
+          "title": "LandmarksSettings",
+          "type": "object",
+          "default": {
+            "max_fps": 8.0,
+            "tile_width": 640,
+            "long_side_fov_deg": 67.0,
+            "motion_width": 160,
+            "num_faces": null,
+            "min_face_detection_confidence": 0.5,
+            "min_face_presence_confidence": 0.5,
+            "min_tracking_confidence": 0.5
+          }
+        }
+      },
+      "title": "MediapipeParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.face_landmarks outputs",
+    "type": "object",
+    "properties": {
+      "faces": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Head pose and position, iris offset, mouth opening, movement and 52 expression scores of each face in each tile, with the number of faces the model could find (`n_faces`). Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; degrees, cm, pixels of the upright frame, and ratios or scores without a unit. Resolution: One row per face, tile and analyzed frame: 8 frames a second unless you set `fps`, or every frame of a slower video."
+      }
+    },
+    "required": [
+      "faces"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "video",
+        "tiles"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "mediapipe",
+      "version": "5",
+      "stack": "mediapipe",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (HPND-sell-variant) AND (IJG AND BSD-3-Clause AND Zlib) AND (LGPL-2.1-or-later) AND (LGPL-3.0-only) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MIT AND ISC AND MIT-open-group AND HPND AND HPND-sell-variant) AND (MIT-0) AND (MIT-CMU) AND (MIT-open-group) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0) AND (libtiff)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.face_landmarks/mediapipe: 128 packages",
+        "verified": {
+          "date": "2026-12-26",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.FaceLandmarks",
+    "function": "video.face_landmarks"
+  },
+  "stacks": [
+    "mediapipe"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [
+    {
+      "id": "litert-community/MediaPipe-FaceLandmarker",
+      "name": "MediaPipeFaceLandmarker",
+      "gives": {
+        "video.face_landmarks": "head pose, iris offset, mouth opening, and 52 expression scores"
+      },
+      "revision": "cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1",
+      "tasks": [
+        "video.face_landmarks"
+      ],
+      "default_for": [
+        "video.face_landmarks"
+      ],
+      "backends": [
+        "mediapipe"
+      ],
+      "stacks": [
+        "mediapipe"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "litert-community/MediaPipe-FaceLandmarker README.md at cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1 (license apache-2.0, stated as the license of the bundled Google model cards; the repository ships no license file)",
+        "verified": {
+          "date": "2026-12-26",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    }
+  ],
+  "default_model": "litert-community/MediaPipe-FaceLandmarker@cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. Why this one: Its license is Apache-2.0, it needs no sign-up, and it runs on a CPU. No more accurate model is recorded here."
+}

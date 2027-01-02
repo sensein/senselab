@@ -1,0 +1,655 @@
+{
+  "task": "video.sample_frames",
+  "version": "2",
+  "kind": "transform",
+  "description": "Choose still frames of a video by content: one at each scene cut, and one per interval between them.\n\nRegular instants count from the video's zero, or a clip's start, not from its first frame. Regular frames alone need\nno such choice: they are the first frames of `signal.windows` of the interval's length.\n\n`frames` has a row per kept frame, from its time to the next frame's (so `signal.crop` cuts a clip of that frame\nalone), labeled `interval` or `scene_cut`; a cut that falls on a regular instant is `interval`. The column\n`histogram_distance` is the distance to the frame compared before it: half the L1 distance between the two\nframes' per-channel color histograms, averaged over channels, from 0 to 1; missing for a frame that was not\ncompared. A cut inside a cross-fade gives one frame, since cuts are `min_scene_gap_s` from the frame kept before.\n\nThe result's record, under `senselab:validation`, says how much time was covered (`covered_ns`), and how many\ninstants of the interval have no frame of their own (`held_frames`), one that may be too late (`late_frames`) or\none after a frame that reads just too early (`passed_over`), and where.\n\nA rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a\nmirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.",
+  "limits": [
+    "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been checked on recorded calls.",
+    "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
+    "An interval in a gap of the frame times has no frame; the result's record says where (`held_frames`, under `senselab:validation`).",
+    "The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate at which no new frame was there and the one before was still on screen; `late_frames`, instants whose frame may be one too late, by the rounding of the frame times; `passed_over`, instants that a frame is just too early for, so that the next one was taken; `covered_ns`, nanoseconds that the frames read cover."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.sample_frames'",
+      "task_version": "optional; the declared version, '2'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "pyav"
+      ],
+      "stacks": [
+        "pyav"
+      ]
+    },
+    "example": {
+      "task": "video.sample_frames",
+      "inputs": {
+        "video": "<path>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.sample_frames inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "The video to take still frames from. Give a path to a local file, read when the call runs, or the Video object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@7`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+      "Comparison": {
+        "additionalProperties": false,
+        "description": "What two frames are compared on: each reduced to `size` (width, height), `bins` histogram bins per channel.",
+        "properties": {
+          "size": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Size",
+            "type": "array"
+          },
+          "bins": {
+            "maximum": 256,
+            "minimum": 2,
+            "title": "Bins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "bins"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "Params of `video.sample_frames`: the regular instants, and what counts as a scene cut between them.",
+    "properties": {
+      "interval_s": {
+        "contract_probe": 0.4,
+        "description": "Keep the first frame at or after every multiple of this many seconds.",
+        "examples": [
+          60.0
+        ],
+        "exclusiveMinimum": 0,
+        "title": "Interval S",
+        "type": "number",
+        "default": 60.0
+      },
+      "scene_threshold": {
+        "description": "Also keep a frame whose histogram distance to the frame compared before it is above this, from 0 (one color distribution) to 1 (disjoint).",
+        "examples": [
+          0.3
+        ],
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Scene Threshold",
+        "type": "number",
+        "default": 0.3
+      },
+      "max_frames": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Stop after this many frames, from the start; None keeps all.",
+        "examples": [
+          100
+        ],
+        "title": "Max Frames"
+      },
+      "analysis_fps": {
+        "description": "How many frames per second are compared for scene cuts, at most.",
+        "exclusiveMinimum": 0,
+        "title": "Analysis Fps",
+        "type": "number",
+        "default": 2.0
+      },
+      "min_scene_gap_s": {
+        "description": "The least time from the frame kept before to a scene cut, in seconds.",
+        "minimum": 0,
+        "title": "Min Scene Gap S",
+        "type": "number",
+        "default": 2.0
+      },
+      "comparison": {
+        "additionalProperties": false,
+        "description": "The size frames are compared at and the histogram bins per channel.",
+        "properties": {
+          "size": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Size",
+            "type": "array"
+          },
+          "bins": {
+            "maximum": 256,
+            "minimum": 2,
+            "title": "Bins",
+            "type": "integer"
+          }
+        },
+        "title": "Comparison",
+        "type": "object",
+        "default": {
+          "size": [
+            64,
+            36
+          ],
+          "bins": 16
+        }
+      }
+    },
+    "title": "SampleFramesParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "pyav": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.sample_frames outputs",
+    "type": "object",
+    "properties": {
+      "frames": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The still frames chosen: one at each scene cut and one per interval between them, with the color-histogram distance to the frame compared before it. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; the distance from 0 to 1. Resolution: Frame by frame: each row runs from its frame to the next."
+      }
+    },
+    "required": [
+      "frames"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "pyav",
+      "version": "3",
+      "stack": "pyav",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (Zlib)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.sample_frames/pyav: 38 packages",
+        "verified": {
+          "date": "2026-12-20",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.SampleFrames",
+    "function": "video.sample_frames"
+  },
+  "stacks": [
+    "pyav"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

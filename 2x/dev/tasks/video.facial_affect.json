@@ -1,0 +1,1227 @@
+{
+  "task": "video.facial_affect",
+  "version": "4",
+  "kind": "transform",
+  "description": "Score the expression of each face in each tile of a video: emotions, valence, arousal, and, by backend, more.\n\n`tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row\nwithout columns being the whole frame. Without `tiles`, it is one tile, `T0`, for the whole video, which is\nright for a video of one camera. Give it for a recorded call, whose picture shows several cameras. Rows with\ncolumns, but not `x`, `y`, `width` and `height`, are refused. `affect` has a row per face, tile, and analyzed frame,\nlabeled by the tile, from the frame's time to the next one's. A tile with no face found is one row with\n`face_present` 0 and its measures missing (NaN); a frame that was not analyzed has no row. The frames looked at are\nthe first at or after each instant of the rate `fps`, 2 frames a second when none is given, or every frame of a\nslower video.\n\nNothing says who a face is: the rows of a tile are in the detector's order, which can change from frame to frame,\nand rows of one tile overlap in time when it has several faces. To take one of them, choose by its box. Joining\nthese rows with those of `video.face_landmarks` by tile and time alone can mix two people: each task has the boxes\nof its own model.\n\nEvery backend gives `face_present`, `n_faces`, the number of faces found in the tile, `face_score` (the detector's,\n0 to 1), the box of the crop the face was read from in pixels of the video at the size of its first frame, as the\nboxes in `tiles`, the probabilities of its emotions, which sum to 1, `valence` and `arousal`. They score what a face\nshows, as raters labeled other faces; they do not measure what a person feels, and they are no diagnosis.\n\n`pyfeat`, the default, gives `neutral`, `happy`, `sad`, `surprise`, `fear`, `disgust`, and `anger`, `valence` and\n`arousal` from -1 to 1, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll` (to their right),\n`gaze_pitch` (up) and `gaze_yaw` (to the person's right) in degrees, and 20 facial action units by their FACS\nnumber, 0 to 1. Its crop is a square around the face.\n\n`emotieff` gives the same seven emotions and `contempt`, `valence` and `arousal`, which are about -1 to 1 and can\nfall a little outside, and nothing else. It reads each face in the box that Metrika's face detector finds, on tiles\nof up to 960 pixels wide.\n\nThe result's record, under `senselab:validation`, says how much time of the tiles was covered\n(`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too\nlate (`late_frames`) or one after a frame that reads just too early (`passed_over`), and where.\n\nA rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`\nare read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation\nthat changes is refused. Frames of another size are measured at the first frame's; another shape is refused, and so\nis a box that is not inside the frame.\n\nEach tile is one camera's picture, from its own place and with its own lens. Do not compare positions or sizes\nbetween tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but\neach picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.\n\nFor a call, take the tiles from `video.tiles`, and look at them before you use them.\n\nThe limits below are those of `pyfeat` unless they name `emotieff`.\n\nLimit: `emotieff`: trained on web photos, mostly of adults. Do not rely on it for infants or toddlers.\n\nLimit: `emotieff`: it is refused until you allow it, as it was trained on data with non-commercial terms.\n\nLimit: by the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.\n\nLimit: the default model is licensed for noncommercial research only.\n\nLimit: a CPU and a GPU give nearly the same values, not identical ones. On two short videos they found the same\nfaces. Gaze differed by up to 0.7 degrees, head angles by 0.03 degrees, an action unit by 0.022, and an emotion,\n`valence` or `arousal` by 0.002.\n\nLimit: `gaze_pitch` and `gaze_yaw` are the model's own estimate from the face crop, and were off by 22.9 degrees in\nthe median for 15 people with known gazes, where looking straight at the camera would have been off by 14.8. They\nare not those of `video.gaze`, which come from the landmarks' head pose and iris.\n\nLimit: tested on one photograph of one adult, not on children, dark scenes or side views.\n\nLimit: a small face is missed. One photograph, at five places in a tile of 480 pixels, was always found when the\nface was 17 pixels wide (3.5 % of the tile's width), and never at 13. The landmarks need a face three times as wide.\n\nLimit: on another device, or with other numeric settings, the same video can give an action unit a value a few\nhundredths away in rare frames. On one test video such a jump would be at most about 0.07. 1.x does the same.\n\nLimit: `pyfeat` runs a second model, RetinaFace, to find the faces. Its license is unclear: its card says MIT, and\nits notice says that this does not settle every permission. A plan and the record of a result list it, and a license\npolicy checks it.\n\nLimit: the env of `pyfeat` has no build for Macs with an Intel processor. A plan for one is accepted all the same,\nand fails when the env is built.\n\nLimit: memory grows with the size of the video's file, and hardly with its length. On a computer with an H100 the\nworker's main memory peaked at 2.4 GB for two tiles of 3 minutes and at 2.6 GB for an hour, nearly all of it the\nmodels; up to 0.2 GB is the file being read. On a Mac's CPU, 3 minutes took 1.9 GB for tiles of one size and 2.9 GB\nfor two; an hour was not measured there.\n\nLimit: the GPU held 1.8 GB for tiles of one size and 2.1 GB for two sizes, and a GPU with less than the second is\nnot used. What a pass needs is set by the largest one, at most `batch_pixels`, and was the same for one size and\ntwo: raise that setting and it takes more, as many faces may. The rest is freed memory that PyTorch keeps for each\nsize. With more sizes it may keep more on a GPU with room; that was not measured. PyTorch gives it back before it\nreports that memory ran out, so on a nearly full GPU more sizes should need no more.",
+  "limits": [
+    "Scores a face's expression as raters would label it, not what a person feels. It is no diagnosis.",
+    "`emotieff` differs from `pyfeat` in giving an eighth emotion, `contempt`, and no action units, head pose, or gaze, on faces found by another detector.",
+    "`emotieff`, on AffectNet's validation photos from the web, mostly of adults, as published by others and not measured by senselab: its authors give 61.9 % of 8 emotions right (https://github.com/sb-ai-lab/EmotiEffLib), and an independent audit 67.5 % on 4,000 of them, with a concordance correlation of 0.58 for `valence` and 0.59 for `arousal` (https://arxiv.org/abs/2610.08279). Each emotion has the same number of photos there, so always answering one is right 12.5 % of the time. These are on that set's own face crops, not on the boxes found here; accuracy with them was not measured.",
+    "`emotieff` and children: the same audit gives 63.7 % of 7 emotions on posed photos of children aged 2 to 8 (CAFE). On spontaneous video of children (LIRIS-CSE), five such models, this one among them, reached 0.30 to 0.46, where always giving the most frequent answer reaches 0.34. For infants and toddlers, one study of home video used a related EfficientNet-B0 with a changed output layer and reports an F1 of 0.54 over children and adults together, not split by age, with wrongly found faces removed by hand (https://eprints.whiterose.ac.uk/id/eprint/240736/).",
+    "`emotieff` is refused until you allow it: its repository states Apache-2.0, but it was trained on AffectNet, whose agreement allows non-commercial research only, and on VGGFace2. To allow it: put `https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx` in `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={...})))`.",
+    "`emotieff` gives the numbers of EmotiEffLib's own code: on 30 public portraits of adults, probabilities, `valence`, and `arousal` differed from it by less than 0.000001 on a CPU and 0.001 on a GPU.",
+    "`pyfeat` is licensed for noncommercial research only. It is the default.",
+    "Small faces are missed by `pyfeat`: one photograph, at five places in a tile of 480 pixels, was always found when the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.",
+    "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
+    "Several faces in a tile are several rows, in no order that says who is who; to take one, choose by its box. Do not join the rows of `video.face_landmarks` and `video.facial_affect` by tile and time alone there: each has the boxes of its own model.",
+    "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.",
+    "`pyfeat`: by the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
+    "`pyfeat`: `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was off by 14.8, and `video.gaze` by 6.8. For most of these people they also turned the wrong way.",
+    "Tested on one photograph of one adult, not on children, dark scenes or side views.",
+    "`pyfeat`: on another device an action unit can differ by a few hundredths in rare frames.",
+    "`pyfeat`: the license of its face detector, RetinaFace, is unclear. A plan lists it.",
+    "The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate at which no new frame was there and the one before was still on screen; `late_frames`, instants whose frame may be one too late, by the rounding of the frame times; `passed_over`, instants that a frame is just too early for, so that the next one was taken; `covered_ns`, nanoseconds that the frames read cover."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.facial_affect'",
+      "task_version": "optional; the declared version, '4'",
+      "inputs": "one value per input port, as each port's description says; one not in `required` may be left out",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "py-feat/face_multitask_v2@d710b6f48edfed379ba422953ee2f123e250e698",
+        "url:https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx#sha256=c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812"
+      ],
+      "default": "py-feat/face_multitask_v2@d710b6f48edfed379ba422953ee2f123e250e698"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "emotieff",
+        "pyfeat"
+      ],
+      "stacks": [
+        "pyfeat",
+        "torch-face"
+      ]
+    },
+    "example": {
+      "task": "video.facial_affect",
+      "inputs": {
+        "video": "<path>"
+      },
+      "params": {},
+      "model": "py-feat/face_multitask_v2@d710b6f48edfed379ba422953ee2f123e250e698",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.facial_affect inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "The video that shows the faces. Give a path to a local file, read when the call runs, or the Video object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      },
+      "tiles": {
+        "title": "Intervals",
+        "description": "May be left out. Without it, the whole frame is one tile: right for one camera, wrong for a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@7`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of a task that reads the tiles of a video at a rate: `fps`, kept as an exact ratio.",
+    "properties": {
+      "fps": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "contract_probe": "5",
+        "default": null,
+        "description": "Take the first frame at or after each instant of this rate, by the frames' own times and each frame once: a ratio such as `10000/1001`, or an int or float (`5`, `12.5`), kept as the reduced fraction. A rate that divides a constant frame rate takes every `d`th frame; one above the frame rate takes every frame. None: the backend's `max_fps`.",
+        "examples": [
+          "15/2"
+        ],
+        "title": "Fps"
+      }
+    },
+    "title": "TileParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "emotieff": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "MetrikaBoxesSettings": {
+          "additionalProperties": false,
+          "description": "The settings of `metrika`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.5,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 1,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "required": [
+            "max_fps",
+            "tile_width",
+            "score_threshold",
+            "parts",
+            "part_share",
+            "face_overlap",
+            "face_share"
+          ],
+          "title": "MetrikaBoxesSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `metrika`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "The settings of `metrika`.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 960,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "score_threshold": {
+              "default": 0.5,
+              "description": "The score from which the detector takes a face for one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Score Threshold",
+              "type": "number"
+            },
+            "parts": {
+              "default": 1,
+              "description": "How many overlapping parts each side of a tile is cut into, so 2 gives 4 parts. The tile is searched whole and then in its parts, where smaller faces are found. 1: only whole, in about a quarter of the time of 2.",
+              "minimum": 1,
+              "title": "Parts",
+              "type": "integer"
+            },
+            "part_share": {
+              "default": 0.6,
+              "description": "The share of the tile's width and height that each part has. `parts` times it is at least 1, so that the parts leave no gap.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Part Share",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.3,
+              "description": "The overlap, as intersection over union, above which two boxes are taken for one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_share": {
+              "default": 0.6,
+              "description": "The share of the smaller of two boxes in the other one above which they are taken for one face, as a part can show only a piece of it.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Share",
+              "type": "number"
+            }
+          },
+          "title": "MetrikaBoxesSettings",
+          "type": "object",
+          "default": {
+            "max_fps": 2.0,
+            "tile_width": 960,
+            "score_threshold": 0.5,
+            "parts": 1,
+            "part_share": 0.6,
+            "face_overlap": 0.3,
+            "face_share": 0.6
+          }
+        }
+      },
+      "title": "MetrikaBoxesParams",
+      "type": "object"
+    },
+    "pyfeat": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "AffectSettings": {
+          "additionalProperties": false,
+          "description": "What shapes the measures: `max_fps`, `tile_width`, `batch_size`, and how faces are found and cropped.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 480,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "batch_size": {
+              "default": 16,
+              "description": "The most tiles in one forward pass; only tiles of one item and of one size share a pass.",
+              "minimum": 1,
+              "title": "Batch Size",
+              "type": "integer"
+            },
+            "batch_pixels": {
+              "default": 2073600,
+              "description": "The most pixels in one forward pass, whatever the shape of the tiles; a single tile with more is read alone. Raising it raises the GPU memory used, which the backend declares for the default.",
+              "minimum": 1,
+              "title": "Batch Pixels",
+              "type": "integer"
+            },
+            "face_detection_threshold": {
+              "default": 0.5,
+              "description": "The face detector's score below which a face is not one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Detection Threshold",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.4,
+              "description": "Two found boxes with a larger intersection over union than this are one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_margin": {
+              "default": 1.2,
+              "description": "The side of the square crop a face is read from, over the longer side of its box; the model was trained at the default.",
+              "exclusiveMinimum": 0,
+              "title": "Face Margin",
+              "type": "number"
+            }
+          },
+          "required": [
+            "max_fps",
+            "tile_width",
+            "batch_size",
+            "batch_pixels",
+            "face_detection_threshold",
+            "face_overlap",
+            "face_margin"
+          ],
+          "title": "AffectSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `pyfeat`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "What shapes the measures: `max_fps`, `tile_width`, `batch_size`, and how faces are found and cropped.",
+          "properties": {
+            "max_fps": {
+              "default": 2.0,
+              "description": "The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+              "exclusiveMinimum": 0,
+              "title": "Max Fps",
+              "type": "number"
+            },
+            "tile_width": {
+              "default": 480,
+              "description": "The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+              "minimum": 2,
+              "title": "Tile Width",
+              "type": "integer"
+            },
+            "batch_size": {
+              "default": 16,
+              "description": "The most tiles in one forward pass; only tiles of one item and of one size share a pass.",
+              "minimum": 1,
+              "title": "Batch Size",
+              "type": "integer"
+            },
+            "batch_pixels": {
+              "default": 2073600,
+              "description": "The most pixels in one forward pass, whatever the shape of the tiles; a single tile with more is read alone. Raising it raises the GPU memory used, which the backend declares for the default.",
+              "minimum": 1,
+              "title": "Batch Pixels",
+              "type": "integer"
+            },
+            "face_detection_threshold": {
+              "default": 0.5,
+              "description": "The face detector's score below which a face is not one.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Detection Threshold",
+              "type": "number"
+            },
+            "face_overlap": {
+              "default": 0.4,
+              "description": "Two found boxes with a larger intersection over union than this are one face.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Overlap",
+              "type": "number"
+            },
+            "face_margin": {
+              "default": 1.2,
+              "description": "The side of the square crop a face is read from, over the longer side of its box; the model was trained at the default.",
+              "exclusiveMinimum": 0,
+              "title": "Face Margin",
+              "type": "number"
+            }
+          },
+          "title": "AffectSettings",
+          "type": "object",
+          "default": {
+            "max_fps": 2.0,
+            "tile_width": 480,
+            "batch_size": 16,
+            "batch_pixels": 2073600,
+            "face_detection_threshold": 0.5,
+            "face_overlap": 0.4,
+            "face_margin": 1.2
+          }
+        }
+      },
+      "title": "PyfeatParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.facial_affect outputs",
+    "type": "object",
+    "properties": {
+      "affect": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Emotions, valence, and arousal of each face in each tile, with the number of faces found (`n_faces`). `pyfeat` also gives 20 facial action units, head pose, and gaze. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1 (`emotieff`: about), action units from 0 to 1, degrees, boxes in pixels of the upright frame. Resolution: One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or every frame of a slower video."
+      }
+    },
+    "required": [
+      "affect"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "video",
+        "tiles"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "emotieff",
+      "version": "1",
+      "stack": "torch-face",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (IJG AND BSD-3-Clause AND Zlib) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MIT-CMU) AND (MIT-open-group) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0) AND (libtiff)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.facial_affect/emotieff: 84 packages",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [
+        {
+          "role": "face_detector",
+          "model": "metrika-labs/FaceDetector-medium@c5daea0ecaa32d8234011081983b379c7d7a17dd",
+          "when": {},
+          "license": {
+            "expression": "Apache-2.0",
+            "commercial_use": "yes",
+            "copyleft": "none",
+            "attribution": true,
+            "gated": false,
+            "source": "metrika-labs/FaceDetector-medium README.md, LICENSE and NOTICE at c5daea0ecaa32d8234011081983b379c7d7a17dd. The card says \"Models are released under the Apache 2.0 license.\" and \"trained by Metrika Labs on 160K images from the Google Open Images dataset with our own carefully prepared annotations\"; the notice says \"Based on SCRFD (InsightFace) by Jia Guo, Jiankang Deng, Alexandros Lattas, and Stefanos Zafeiriou. Face detection training by Metrika Labs.\" Neither says which weights the training started from, or which pictures of Open Images it used",
+            "verified": {
+              "date": "2026-12-29",
+              "how": "manual"
+            }
+          }
+        }
+      ],
+      "offers": null
+    },
+    {
+      "name": "pyfeat",
+      "version": "3",
+      "stack": "pyfeat",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-only) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (IJG AND BSD-3-Clause AND Zlib) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (LicenseRef-NVIDIA-Proprietary) AND (MIT) AND (MIT-CMU) AND (MIT-open-group) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0) AND (libtiff)",
+        "commercial_use": "unknown",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.facial_affect/pyfeat: 124 packages",
+        "verified": {
+          "date": "2026-12-26",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [
+        {
+          "role": "face_detector",
+          "model": "py-feat/retinaface_r34@15191e03665fbf49e7610a1aee8d643f8a9119ca",
+          "when": {},
+          "license": {
+            "expression": "LicenseRef-py-feat-retinaface-notice",
+            "commercial_use": "unknown",
+            "copyleft": "none",
+            "attribution": true,
+            "gated": false,
+            "source": "py-feat/retinaface_r34 LICENSE-NOTICE.md at 15191e03665fbf49e7610a1aee8d643f8a9119ca (README license mit, which the notice says does not establish every permission of the checkpoint; it was trained on WIDER FACE, whose terms the notice gives as CC BY-NC-ND)",
+            "verified": {
+              "date": "2026-12-26",
+              "how": "manual"
+            }
+          }
+        }
+      ],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.FacialAffect",
+    "function": "video.facial_affect"
+  },
+  "stacks": [
+    "pyfeat",
+    "torch-face"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "py-feat/face_multitask_v2",
+      "name": "PyFeat",
+      "gives": {
+        "video.facial_affect": "emotions, valence, arousal, action units, head pose, and gaze"
+      },
+      "revision": "d710b6f48edfed379ba422953ee2f123e250e698",
+      "tasks": [
+        "video.facial_affect"
+      ],
+      "default_for": [
+        "video.facial_affect"
+      ],
+      "backends": [
+        "pyfeat"
+      ],
+      "stacks": [
+        "pyfeat"
+      ],
+      "license": {
+        "expression": "LicenseRef-py-feat-research-only",
+        "commercial_use": "no",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "py-feat/face_multitask_v2 LICENSE at d710b6f48edfed379ba422953ee2f123e250e698 (noncommercial research; README license other, license_name research-only)",
+        "verified": {
+          "date": "2026-12-26",
+          "how": "manual"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx",
+      "name": "EmotiEffLib",
+      "gives": {
+        "video.facial_affect": "eight emotions, valence, and arousal"
+      },
+      "revision": "c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812",
+      "tasks": [
+        "video.facial_affect"
+      ],
+      "default_for": [],
+      "backends": [
+        "emotieff"
+      ],
+      "stacks": [
+        "torch-face"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "LICENSE and README.md of https://github.com/sb-ai-lab/EmotiEffLib at 8de2d590c5d6174cd6c381848db64da54daff46f (\"The code of EmotiEffLib is released under the Apache-2.0 License\"); the README says that the models were pre-trained on VGGFace2 and fine-tuned on AffectNet",
+        "verified": {
+          "date": "2026-12-30",
+          "how": "manual"
+        }
+      },
+      "unclear": "the repository states Apache-2.0, but the weights were trained on AffectNet, whose agreement (http://mohammadmahoor.com/pages/databases/affectnet/) allows non-commercial research only, and on VGGFace2"
+    }
+  ],
+  "default_model": "py-feat/face_multitask_v2@d710b6f48edfed379ba422953ee2f123e250e698",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. This one is an exception: a run refuses `py-feat/face_multitask_v2` and `py-feat/retinaface_r34` until you accept the terms. Why this one: Its license allows noncommercial research only, though it needs no sign-up; no other model here gives action units, head pose, and gaze. No more accurate model is recorded here."
+}

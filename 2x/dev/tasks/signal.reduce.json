@@ -1,0 +1,431 @@
+{
+  "task": "signal.reduce",
+  "version": "1",
+  "kind": "transform",
+  "description": "Reduce `embeddings` of one space together to fewer dimensions, by principal components.\n\nEach value is one `Embedding` or many as `EmbeddingRows`; `source` and `row` of the result say which value\nand which of its rows each row was, in the order given, and a row without an embedding stays as a NaN row\nwith its cause in `missing`. An `Absent` value is named in `absent_source` with its cause, and the others are\nreduced; with every value absent the result is the first's absence. The vectors that were reduced are centred\non their mean, and scaled to equal variance only when `scale` is set. The sign of each component is fixed so\nits first largest loading is positive. `space` names the fit, so vectors reduced apart have another space.",
+  "limits": [
+    "The vectors are centred on their mean: PCA is about the variance around it.",
+    "`scale` is off, so a dimension with a larger spread takes more of the result; set it to scale each dimension to equal variance first.",
+    "The sign of each component is fixed so its first largest loading is positive, so the same input gives the same result on every computer.",
+    "When two components explain the same share, any turn of those two axes fits equally well, so their individual scores can differ between runs or computers, though the shares and the space they span do not.",
+    "`n_components` is at most the number of directions the centred vectors vary in, up to float32 rounding: no more than one less than the number of vectors, or than the number of dimensions. More is refused, with the number that is possible.",
+    "A row without an embedding stays in place as a NaN row and does not take part in the fit. An empty list, or present values with no row that has a vector, is refused. With every value absent, the result is an absence.",
+    "A dimension that is constant up to rounding holds no variance, so it adds no direction. With `scale` it is refused, because it has no spread to scale. Vectors that are all the same have no variance to explain and are refused.",
+    "Vectors of different models or of different lengths are refused: all of one space and one size.",
+    "The fit cannot be applied to new vectors: reduce everything you compare in one call. Vectors from another fit have another `space`.",
+    "Reduced vectors can still identify a person: treat them as embeddings, which are identifying data.",
+    "Only PCA is here. t-SNE and UMAP are not here."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'signal.reduce'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "signal.reduce",
+      "inputs": {
+        "embeddings": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "signal.reduce inputs",
+    "type": "object",
+    "properties": {
+      "embeddings": {
+        "title": "list[Embedded]",
+        "description": "The embeddings to reduce together, all of one model: one per recording, or many rows from one recording. Give one group at a time: the components are of the group given, and vectors reduced apart are not comparable. Give a list of Embedding, EmbeddingRows or ReducedEmbeddings, at least one."
+      }
+    },
+    "required": [
+      "embeddings"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `signal.reduce`: the `method`, how many `n_components` to keep, and whether to scale.",
+    "properties": {
+      "method": {
+        "const": "pca",
+        "default": "pca",
+        "description": "The dimensionality reduction method. Only `pca` is here.",
+        "examples": [
+          "pca"
+        ],
+        "title": "Method",
+        "type": "string"
+      },
+      "n_components": {
+        "contract_probe": 4,
+        "default": 2,
+        "description": "How many components to keep, at most as many as the directions the vectors vary in: no more than one less than the number of vectors, or than the number of dimensions.",
+        "examples": [
+          2
+        ],
+        "minimum": 1,
+        "title": "N Components",
+        "type": "integer"
+      },
+      "scale": {
+        "default": false,
+        "description": "Scale each dimension to equal variance before reducing. Off by default.",
+        "examples": [
+          true
+        ],
+        "title": "Scale",
+        "type": "boolean"
+      }
+    },
+    "title": "ReduceParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "signal.reduce outputs",
+    "type": "object",
+    "properties": {
+      "reduced": {
+        "title": "ReducedEmbeddings",
+        "$ref": "#/$defs/ReducedEmbeddings",
+        "description": "Each embedding in fewer dimensions, by principal components, in the order given: `source` is the place of its value in the list, from 0, and `row` its row in that value, always 0 for an `Embedding`. `explained_variance_ratio` holds, one per component, the share of the variance of all dimensions of the vectors that were reduced that the component explains. `space` names the fit, from the input space and the digest of the fit. Units: `vectors` are unitless scores along the components; `explained_variance_ratio` is a share from 0 to 1. Resolution: One row for each row of each value that was present, in order. A row without an embedding stays as a NaN row, with its cause in `missing`; an absent value is named in `absent_source` with its `absent_cause`."
+      }
+    },
+    "required": [
+      "reduced"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "ReducedEmbeddings": {
+        "additionalProperties": false,
+        "description": "Each embedding of a list reduced to fewer dimensions, together, in the order given.\n\n`vectors` holds one row for each row of each value that was present, in the order given: `source` is the place\nof its value in that list, and `row` its row in that value. A row without an embedding is NaN throughout and\nhas its cause in `missing`; the other rows have `missing` None. `absent_source` is the place of each value of\nthe list that was absent as a whole, and `absent_cause` why.\n\n`space` names the fit: the input space with the digest of the fit, so vectors from another fit have another\nspace. `explained_variance_ratio` holds, one per component, the share of the variance of all dimensions of the\nvectors that were reduced that the component explains, in decreasing order; it is None for a method that has\nno such shares, which `pca` is not.",
+        "properties": {
+          "format": {
+            "default": "reduced-embeddings@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "space": {
+            "minLength": 1,
+            "title": "Space",
+            "type": "string"
+          },
+          "method": {
+            "const": "pca",
+            "title": "Method",
+            "type": "string"
+          },
+          "vectors": {
+            "description": "2-D array. One reduced embedding per row, one component per column.",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Vectors",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 2
+          },
+          "missing": {
+            "items": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "source": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Source",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "row": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Row",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "explained_variance_ratio": {
+            "anyOf": [
+              {
+                "description": "1-D array. The share of the variance each component explains, from 0 to 1.",
+                "items": {
+                  "type": "number"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explained Variance Ratio"
+          },
+          "absent_source": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Absent Source",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "absent_cause": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Absent Cause",
+            "type": "array"
+          }
+        },
+        "required": [
+          "space",
+          "method",
+          "vectors",
+          "missing",
+          "source",
+          "row",
+          "explained_variance_ratio",
+          "absent_source",
+          "absent_cause"
+        ],
+        "title": "ReducedEmbeddings",
+        "type": "object",
+        "x-senselab-format": "reduced-embeddings@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of signal.reduce/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "signal.Reduce",
+    "function": "signal.reduce"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

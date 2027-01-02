@@ -1,0 +1,1091 @@
+{
+  "task": "video.body_pose",
+  "version": "1",
+  "kind": "transform",
+  "description": "Measure where the joints of the person in each box are: named points in pixels, each with a score.\n\n`boxes` says who and when: a row per person and frame, with the four columns of a box in pixels of the upright\nframe, from any tool that finds people, or from `video.track`. The task finds nobody itself. `poses` has the same\nrows in the same order with all their columns, so also `track`, and those of the pose added. With a track, the\nrows of one person are series over time: `signal.select_rows` with `column=\"track\"` keeps them.\n\nEach point has its place (`left_wrist_x`, `left_wrist_y`) and the model's score (`left_wrist_score`). Which points\nthere are depends on the backend, and one that a backend does not have is no column. Points of the same name are\nthe same place in all. Without a `model`, `movenet` measures 17 points of the body, in 2D: no feet, hands, or face.\n`mediapipe` gives 33 points of the body, also in meters from the middle of the hips (`left_wrist_world_x` to the\nimage's right, `_world_y` down, `_world_z` away from the camera), whether the point is in the picture at all\n(`left_wrist_presence`), and how sure it is that a person is there (`pose_score`). `rtmw` gives 133: 17 of the\nbody, the feet, 68 of the face (`face_0` to `face_67`), and 21 of each hand.\n\nThe scores of each backend are on a scale of its own, so a threshold for one is wrong for another. For upright\npeople the middle one is 0.5 with `movenet`, 1.0 with `mediapipe`, and 4 with `rtmw`, which can pass 10.\n\n| Points, each after `left_` and `right_` unless noted | `movenet` | `mediapipe` | `rtmw` |\n| --- | --- | --- | --- |\n| `nose` (no side), `eye`, `ear`, `shoulder`, `elbow`, `wrist` | yes | yes | yes |\n| `hip`, `knee`, `ankle` | yes | yes | yes |\n| `heel` | no | yes | yes |\n| `eye_inner`, `eye_outer`, `thumb`, `index`, `pinky`, `foot_index` | no | yes | no |\n| `mouth_left`, `mouth_right` (whole names) | no | yes | no |\n| `big_toe`, `small_toe`, `hand_root`, and four of each finger, `thumb_4` the tip | no | no | yes |\n| `face_0` to `face_67` (no side) | no | no | yes |\n\nHow close each came to points that people had marked, for the points of the body, on COCO's scale (OKS) from 0\nto 1. `movenet` and `rtmw` were trained on COCO, which favors them there. The rows of cyclists and art are the\nfairer ones for `movenet`; `rtmw` was trained on other art too.\n\n| People, in the boxes of the labels | `movenet` | `mediapipe` | `rtmw` |\n| --- | --- | --- | --- |\n| Everyday pictures, COCO val2017 (6,352) | 0.69 | 0.52 | 0.87 |\n| Those whose box shares over a fifth with another's (1,137) | 0.57 | 0.38 | 0.83 |\n| Those under 100 pixels high (1,641) | 0.59 | 0.38 | 0.83 |\n| Cyclists (480) | 0.91 | 0.80 | 0.97 |\n| People in works of art (3,821) | 0.63 | 0.59 | 0.89 |\n| Drawn infants on their backs, head up in the picture (600) | 0.94 | 0.94 | 0.96 |\n| 500 upright people of COCO | 0.81 | 0.70 | 0.92 |\n| The same, turned by 90, 180, and 270 degrees | 0.46, 0.28, 0.45 | 0.16, 0.11, 0.19 | 0.90, 0.77, 0.90 |\n\nA row is measured once, in the first frame that starts in it. The result's record, under `senselab:validation`,\ncounts the rows of several frames (`rows_of_several_frames`), the frames in them that were not measured\n(`frames_not_measured`), the rows in which no frame starts (`rows_without_a_frame`), and the boxes in a video whose\npixels are not square (`boxes_in_pixels_not_square`), in which the model sees people squeezed or stretched. For a\npose in every frame, give a row for every frame: set the finder's `fps`. A row without a box, or without a frame,\nhas no pose (NaN).\n\nEvery box gets a pose, whoever is in it, and also when nobody is. Nothing is chosen, left out, or smoothed over\ntime. \"Left\" and \"right\" are the person's.\n\nA rotation that the file states is applied, and the boxes are read in upright pixels. A box may pass the edge of\nthe frame, but not lie outside it.",
+  "limits": [
+    "`movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is upside down, or the video is turned without saying so, their points are wrong. For 500 upright people of COCO the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with `movenet` when the picture was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16, 0.11, and 0.19 with `mediapipe`. The middle score of `movenet` fell too, from 0.53 to 0.26, 0.13, and 0.25; that of `mediapipe` stayed at 0.96 or more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94 with both. Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90.",
+    "The default, `movenet`, is the one most people can use: its license is not refused, it needs no sign-up, and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much closer to the labels.",
+    "Google's model card of `movenet` names pictures from YouTube among those it was trained on, and states no terms for them.",
+    "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
+    "Several people: where they overlap, a point can be on the other person. The model card of `movenet` says that it is not for pictures of several people. With the boxes of labeled public pictures (COCO val2017), the pose was more like another labeled person's for 16 % of the people whose boxes overlap by more than a fifth with `movenet`, for 14 % with `mediapipe`, and for 4.5 % with `rtmw`.",
+    "Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden were off by 10 % of the box in the middle case with `movenet`, against 2 % for those in view; with `mediapipe` by 18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell them apart only in part: `movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe` 0.98 and 1.00.",
+    "Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for everybody and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw` 0.87 and 0.83.",
+    "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a prosthesis.",
+    "The scores of no backend are fitted to how often a point is right, and each has a scale of its own.",
+    "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
+    "Each frame is measured on its own, so points shake from frame to frame. Smooth the series before you take a speed from them.",
+    "The result's record, under `senselab:validation`, counts: `rows_of_several_frames`, rows that hold several frames, of which the first was measured; `frames_not_measured`, frames in those rows after the first; `rows_without_a_frame`, rows in which no frame starts, so they have no pose; `boxes_in_pixels_not_square`, boxes in a video whose pixels are not square, so people look squeezed or wide."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.body_pose'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "url:https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite#sha256=41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3",
+        "litert-community/MediaPipe-PoseLandmarker-Heavy@8a9deee6a176119dbaf22006b4a1db71fd889d82",
+        "Tau-J/RTMPose@cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd"
+      ],
+      "default": "url:https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite#sha256=41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "mediapipe",
+        "movenet",
+        "rtmw"
+      ],
+      "stacks": [
+        "body-pose"
+      ]
+    },
+    "example": {
+      "task": "video.body_pose",
+      "inputs": {
+        "video": "<path>",
+        "boxes": "<object>"
+      },
+      "params": {},
+      "model": "url:https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite#sha256=41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.body_pose inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "The video that shows the people. Give a path to a local file, read when the call runs, or the Video object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      },
+      "boxes": {
+        "title": "Intervals",
+        "description": "Who to measure and when: a row for each person in each frame, with columns for the `x`, `y`, `width`, and `height` of a box around the whole body, in pixels. They come from a tool that finds people, from `video.track` over its rows, or from your own marks. The task finds nobody itself. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "boxes",
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@7`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of a task that reads the box of each row it is given.",
+    "properties": {
+      "box": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "What the names of the box's columns start with: `face_` for `face_x`, `face_y`, `face_width`, and `face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
+        "examples": [
+          "face_"
+        ],
+        "title": "Box"
+      }
+    },
+    "title": "BoxParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "mediapipe": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "MediapipeSettings": {
+          "additionalProperties": false,
+          "description": "What `mediapipe` looks at, and how often.",
+          "properties": {
+            "box_scale": {
+              "default": 1.25,
+              "description": "How many times larger than the box the part of the frame is that the model looks at.",
+              "exclusiveMinimum": 0,
+              "title": "Box Scale",
+              "type": "number"
+            },
+            "looks": {
+              "default": 2,
+              "description": "How often the model looks at a person: first at the part around the box, then each time at the part that its last answer puts around the body, turned so that the body is upright.",
+              "minimum": 1,
+              "title": "Looks",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "box_scale",
+            "looks"
+          ],
+          "title": "MediapipeSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `mediapipe`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "What `mediapipe` looks at, and how often.",
+          "properties": {
+            "box_scale": {
+              "default": 1.25,
+              "description": "How many times larger than the box the part of the frame is that the model looks at.",
+              "exclusiveMinimum": 0,
+              "title": "Box Scale",
+              "type": "number"
+            },
+            "looks": {
+              "default": 2,
+              "description": "How often the model looks at a person: first at the part around the box, then each time at the part that its last answer puts around the body, turned so that the body is upright.",
+              "minimum": 1,
+              "title": "Looks",
+              "type": "integer"
+            }
+          },
+          "title": "MediapipeSettings",
+          "type": "object",
+          "default": {
+            "box_scale": 1.25,
+            "looks": 2
+          }
+        }
+      },
+      "title": "MediapipeParams",
+      "type": "object"
+    },
+    "movenet": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "MovenetSettings": {
+          "additionalProperties": false,
+          "description": "What `movenet` looks at.",
+          "properties": {
+            "box_scale": {
+              "default": 1.0,
+              "description": "How many times larger than the box the part of the frame is that the model looks at.",
+              "exclusiveMinimum": 0,
+              "title": "Box Scale",
+              "type": "number"
+            }
+          },
+          "required": [
+            "box_scale"
+          ],
+          "title": "MovenetSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `movenet`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "What `movenet` looks at.",
+          "properties": {
+            "box_scale": {
+              "default": 1.0,
+              "description": "How many times larger than the box the part of the frame is that the model looks at.",
+              "exclusiveMinimum": 0,
+              "title": "Box Scale",
+              "type": "number"
+            }
+          },
+          "title": "MovenetSettings",
+          "type": "object",
+          "default": {
+            "box_scale": 1.0
+          }
+        }
+      },
+      "title": "MovenetParams",
+      "type": "object"
+    },
+    "rtmw": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "RtmwSettings": {
+          "additionalProperties": false,
+          "description": "What `rtmw` looks at.",
+          "properties": {
+            "box_scale": {
+              "default": 1.25,
+              "description": "How many times larger than the box the part of the frame is that the model looks at.",
+              "exclusiveMinimum": 0,
+              "title": "Box Scale",
+              "type": "number"
+            }
+          },
+          "required": [
+            "box_scale"
+          ],
+          "title": "RtmwSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `rtmw`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "What `rtmw` looks at.",
+          "properties": {
+            "box_scale": {
+              "default": 1.25,
+              "description": "How many times larger than the box the part of the frame is that the model looks at.",
+              "exclusiveMinimum": 0,
+              "title": "Box Scale",
+              "type": "number"
+            }
+          },
+          "title": "RtmwSettings",
+          "type": "object",
+          "default": {
+            "box_scale": 1.25
+          }
+        }
+      },
+      "title": "RtmwParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.body_pose outputs",
+    "type": "object",
+    "properties": {
+      "poses": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The rows given, with the place of each named point of the body and the model's score for it. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; places in pixels of the upright frame; scores without a unit; the `_world_` columns of `mediapipe` in meters from the middle of the hips. Resolution: The rows given, in their order, each measured in the first frame that starts in it."
+      }
+    },
+    "required": [
+      "poses"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "video",
+        "boxes"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "mediapipe",
+      "version": "1",
+      "stack": "body-pose",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.body_pose/mediapipe: 100 packages",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "movenet",
+      "version": "1",
+      "stack": "body-pose",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.body_pose/movenet: 100 packages",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "rtmw",
+      "version": "1",
+      "stack": "body-pose",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Zlib) AND (libpng-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.body_pose/rtmw: 100 packages",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.BodyPose",
+    "function": "video.body_pose"
+  },
+  "stacks": [
+    "body-pose"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [
+    {
+      "id": "https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite",
+      "name": "MoveNet",
+      "gives": {
+        "video.body_pose": "17 points of the body in 2D, without feet, hands, or face; the fastest"
+      },
+      "revision": "41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3",
+      "tasks": [
+        "video.body_pose"
+      ],
+      "default_for": [
+        "video.body_pose"
+      ],
+      "backends": [
+        "movenet"
+      ],
+      "stacks": [
+        "body-pose"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Google's MoveNet model card (https://storage.googleapis.com/movenet/MoveNet.SinglePose%20Model%20Card.pdf) says 'Licensed Under Apache License, Version 2.0'; the file is Google's own, from https://www.kaggle.com/models/google/movenet, fetched without sign-up. The card names as training data the COCO Keypoint Dataset Training Set 2017 and 'Images sampled from YouTube fitness videos', and states no terms for the latter. The maintainers accepted this on 2026-12-29, so the model is not refused",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "manual"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "litert-community/MediaPipe-PoseLandmarker-Heavy",
+      "name": "MediaPipePose",
+      "gives": {
+        "video.body_pose": "33 points of the body, with heels, tips of the feet, and a guess of the depth"
+      },
+      "revision": "8a9deee6a176119dbaf22006b4a1db71fd889d82",
+      "tasks": [
+        "video.body_pose"
+      ],
+      "default_for": [],
+      "backends": [
+        "mediapipe"
+      ],
+      "stacks": [
+        "body-pose"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "litert-community/MediaPipe-PoseLandmarker-Heavy README.md at 8a9deee6a176119dbaf22006b4a1db71fd889d82 (license apache-2.0, stated as the license of the bundled Google model card; the repository ships no license file)",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "Tau-J/RTMPose",
+      "name": "RTMW",
+      "gives": {
+        "video.body_pose": "133 points of body, feet, face, and hands; about ten times slower than MoveNet"
+      },
+      "revision": "cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd",
+      "tasks": [
+        "video.body_pose"
+      ],
+      "default_for": [],
+      "backends": [
+        "rtmw"
+      ],
+      "stacks": [
+        "body-pose"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Tau-J/RTMPose README.md at cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd (license apache-2.0; the repository ships no license file)",
+        "verified": {
+          "date": "2026-12-29",
+          "how": "hf-card"
+        }
+      },
+      "unclear": "the file is named for its training data, Cocktail14, which holds COCO-WholeBody, whose terms allow research and non-commercial use only (https://github.com/jin-s13/COCO-WholeBody)"
+    }
+  ],
+  "default_model": "url:https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite#sha256=41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. Why this one: Its license is Apache-2.0, it needs no sign-up (the file is fetched from Kaggle), and it runs on a CPU. More accurate where it was measured: `Tau-J/RTMPose`, which came closer to the labels of 500 upright people of COCO (OKS 0.919 against 0.811), and is refused until you accept its terms ([source](https://github.com/sensein/senselab/discussions/1327))."
+}

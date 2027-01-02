@@ -1,0 +1,967 @@
+{
+  "task": "video.describe_scene",
+  "version": "1",
+  "kind": "transform",
+  "description": "Describe the visible environment of a recorded call in one frame, as a vision-language model answers.\n\nThe item is a clip, usually of one frame of `video.sample_frames` (`signal.crop`), of which the first frame is\ndescribed; every row is over that frame's span. `scene` has one row: `n_tiles` as the model counts them,\n`n_camera_on` and `n_people_visible` summed over the tiles it lists, then flags (1 or 0): `other_people_present` in\nany tile, `layout.<value>` and, in any tile, `distraction.<value>`. `tiles` has a row per participant tile,\nlabeled 0 for the largest and on in the model's order: `camera_on`, `n_people_visible`, `other_people_present`,\n`setting.<value>`, `background_type.<value>`, `lighting.<value>`, `head_framing.<value>` and\n`distraction.<value>`. `notes` is the model's remark in one sentence. So the mean of a flag over frames\n(`signal.summarize`) is the fraction of frames that show it. The values are the model's judgment and carry no\nconfidence. A reply that is not valid is sent back once for correction, unless it was cut off at `max_new_tokens`\nor lists more tiles than it counts; a frame with no valid reply is `Absent` (`invalid-reply`) in every output,\nnever filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`\n`Absent` (`not-stated`). Invalid, repaired and cut-off replies are counted in `results.reply_notes`.\n\nOn cuda, `transformers` gives the same reply to the same frame in every run on one kind of GPU with the locked env,\nalone or in a batch. Another GPU or driver may give another reply. That costs memory and time; its backend param\n`deterministic: false` gives it up for a smaller card. `vllm`, and `transformers` on mps or cpu, state no such\nguarantee.\n\n`transformers` is not placed on a GPU with too little memory for the default frame size. Where the profile also has\na CPU class, the task then runs on the CPU, without a warning and much more slowly; elsewhere it is refused.\n\nA rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a\nmirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.",
+  "limits": [
+    "The values are a language model's judgment and carry no confidence; check them against your own coding.",
+    "Only the first frame of the clip given is described.",
+    "From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of card; its backend param `deterministic: false` gives that up for speed and memory.",
+    "A frame with no valid reply is absent in every output, never filled in.",
+    "The remark may describe a person; `notes=False` leaves it out.",
+    "On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames, chosen as hard to decide, did not get one reply in four runs.",
+    "On mps, `transformers` may not be reproducible: another run may answer the same input differently, by how much is not known.",
+    "On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by how much is not known.",
+    "`results.reply_notes` counts what was left out of the model's replies, or changed in them: `invalid_replies`, replies that were no valid description; `repaired`, frames whose second reply, a correction, was taken; `cut_off`, replies that ended at `max_new_tokens`."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.describe_scene'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "Qwen/Qwen3-VL-4B-Instruct@ebb281ec70b05090aa6165b016eac8ec08e71b17"
+      ],
+      "default": "Qwen/Qwen3-VL-4B-Instruct@ebb281ec70b05090aa6165b016eac8ec08e71b17"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "transformers",
+        "vllm"
+      ],
+      "stacks": [
+        "transformers",
+        "vllm"
+      ]
+    },
+    "example": {
+      "task": "video.describe_scene",
+      "inputs": {
+        "video": "<path>"
+      },
+      "params": {},
+      "model": "Qwen/Qwen3-VL-4B-Instruct@ebb281ec70b05090aa6165b016eac8ec08e71b17",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.describe_scene inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "A clip of the recorded call, usually of one frame: its first frame is described. Give a path to a local file, read when the call runs, or the Video object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@7`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+      "ScenePrompt": {
+        "additionalProperties": false,
+        "description": "The questions: `describe` is sent with the frame and `repair` with an invalid reply.\n\nBoth take `{schema}`, `schema_text`; `repair` also takes `{error}` and `{text}`, each cut to `repair_max_chars`.\n`version` numbers the wording, so a changed text is a changed param.",
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "schema_text": {
+            "minLength": 1,
+            "title": "Schema Text",
+            "type": "string"
+          },
+          "describe": {
+            "minLength": 1,
+            "title": "Describe",
+            "type": "string"
+          },
+          "repair": {
+            "minLength": 1,
+            "title": "Repair",
+            "type": "string"
+          },
+          "repair_max_chars": {
+            "minimum": 1,
+            "title": "Repair Max Chars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "schema_text",
+          "describe",
+          "repair",
+          "repair_max_chars"
+        ],
+        "title": "ScenePrompt",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "Params of `video.describe_scene`: the frame's size, the questions, and whether the free text is kept.",
+    "properties": {
+      "notes": {
+        "default": true,
+        "description": "Keep the model's free-text remark, which may describe a person; False leaves `notes` `Absent` (`not-requested`).",
+        "examples": [
+          false
+        ],
+        "title": "Notes",
+        "type": "boolean"
+      },
+      "long_side_px": {
+        "description": "The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is. The GPU memory `transformers` needs beside the weights grows with its fourth power: about 20 GB in all at 1920 for a 16:9 frame, or 10 with its backend param `deterministic` false; a square frame needs about twice that (an estimate). Placement checks a card for the default size only, so a card can pass and still run out of memory with a larger frame.",
+        "examples": [
+          896
+        ],
+        "minimum": 2,
+        "multipleOf": 2,
+        "title": "Long Side Px",
+        "type": "integer",
+        "default": 896
+      },
+      "max_new_tokens": {
+        "description": "The most tokens a reply may take; a reply cut off there is invalid.",
+        "minimum": 1,
+        "title": "Max New Tokens",
+        "type": "integer",
+        "default": 3072
+      },
+      "max_tiles": {
+        "description": "The most participant tiles a reply may list; a longer list is invalid.",
+        "examples": [
+          49
+        ],
+        "minimum": 1,
+        "title": "Max Tiles",
+        "type": "integer",
+        "default": 25
+      },
+      "max_notes_chars": {
+        "description": "The most characters of the free-text remark; a longer one is invalid.",
+        "minimum": 1,
+        "title": "Max Notes Chars",
+        "type": "integer",
+        "default": 500
+      },
+      "prompt": {
+        "additionalProperties": false,
+        "description": "The questions asked; the packaged ones by default.",
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "schema_text": {
+            "minLength": 1,
+            "title": "Schema Text",
+            "type": "string"
+          },
+          "describe": {
+            "minLength": 1,
+            "title": "Describe",
+            "type": "string"
+          },
+          "repair": {
+            "minLength": 1,
+            "title": "Repair",
+            "type": "string"
+          },
+          "repair_max_chars": {
+            "minimum": 1,
+            "title": "Repair Max Chars",
+            "type": "integer"
+          }
+        },
+        "title": "ScenePrompt",
+        "type": "object",
+        "default": {
+          "version": 1,
+          "schema_text": "{\n  \"layout\": \"gallery\" | \"speaker_view\" | \"screen_share\" | \"single\" | \"other\",\n  \"n_tiles\": <integer, number of participant video tiles; 1 if a single view>,\n  \"tiles\": [\n    {\n      \"camera_on\": <true | false>,\n      \"n_people_visible\": <integer>,\n      \"setting\": \"home\" | \"office\" | \"clinic\" | \"vehicle\" | \"outdoors\" | \"classroom\" | \"other\" | \"unknown\",\n      \"background_type\": \"real\" | \"virtual\" | \"blurred\" | \"unknown\",\n      \"lighting\": \"good\" | \"dim\" | \"backlit\" | \"uneven\" | \"unknown\",\n      \"other_people_present\": <true | false>,\n      \"distractions\": [zero or more of \"pets\", \"children\", \"tv_screen\", \"phone_use\", \"eating\",\n                       \"moving_background\", \"noise_source_visible\"; or [\"none\"]],\n      \"head_framing\": \"centered\" | \"partial\" | \"off_frame\"\n    }\n  ],\n  \"notes\": \"<one short sentence>\"\n}",
+          "describe": "This image is one frame of a recorded video call or video interview. Describe the visible environment of each participant tile.\nReturn STRICT JSON only, on a single line without indentation (no markdown, no code fences, no commentary), matching exactly this schema:\n{schema}\nRules: list one entry in \"tiles\" per participant tile, the largest tile first; a frame showing one person or one camera view is layout \"single\" with one tile. A tile showing only a name, initials or an avatar has camera_on false, n_people_visible 0, setting, background_type and lighting \"unknown\", and head_framing \"off_frame\". \"other_people_present\" means someone besides the tile's main participant is visible, so it is true whenever n_people_visible is greater than 1. Use only the listed values.",
+          "repair": "The text below was supposed to be JSON matching this schema:\n{schema}\nIt failed validation with this error:\n{error}\nText:\n{text}\nReturn only the corrected JSON object, no markdown and no commentary.",
+          "repair_max_chars": 8192
+        }
+      }
+    },
+    "title": "DescribeSceneParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "transformers": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `transformers`: whether a GPU gives the same frame the same reply in every run.",
+      "properties": {
+        "deterministic": {
+          "default": true,
+          "description": "On cuda, use only operations that give the same reply to the same frame in every run, on one kind of GPU with the locked env. It costs memory, about 20 GB in all against 10 for a 16:9 frame at `long_side_px` 1920 and about twice that for a square one (an estimate), and once warm about 1.7 times the time. Set it to false for a smaller card; replies may then differ from run to run. On cpu and mps it changes nothing.",
+          "examples": [
+            false
+          ],
+          "title": "Deterministic",
+          "type": "boolean"
+        }
+      },
+      "title": "TransformersParams",
+      "type": "object"
+    },
+    "vllm": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "EngineSettings": {
+          "additionalProperties": false,
+          "description": "The engine's arguments, each named as vLLM names it; `flashinfer_sampler` is its sampler switch.",
+          "properties": {
+            "max_model_len": {
+              "minimum": 1,
+              "title": "Max Model Len",
+              "type": "integer"
+            },
+            "max_num_seqs": {
+              "minimum": 1,
+              "title": "Max Num Seqs",
+              "type": "integer"
+            },
+            "gpu_memory_utilization": {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Gpu Memory Utilization",
+              "type": "number"
+            },
+            "kv_cache_dtype": {
+              "const": "auto",
+              "title": "Kv Cache Dtype",
+              "type": "string"
+            },
+            "generation_config": {
+              "const": "vllm",
+              "title": "Generation Config",
+              "type": "string"
+            },
+            "limit_mm_per_prompt": {
+              "$ref": "#/$defs/Modalities"
+            },
+            "enable_prefix_caching": {
+              "title": "Enable Prefix Caching",
+              "type": "boolean"
+            },
+            "mm_processor_cache_gb": {
+              "const": 0,
+              "title": "Mm Processor Cache Gb",
+              "type": "integer"
+            },
+            "flashinfer_sampler": {
+              "title": "Flashinfer Sampler",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "max_model_len",
+            "max_num_seqs",
+            "gpu_memory_utilization",
+            "kv_cache_dtype",
+            "generation_config",
+            "limit_mm_per_prompt",
+            "enable_prefix_caching",
+            "mm_processor_cache_gb",
+            "flashinfer_sampler"
+          ],
+          "title": "EngineSettings",
+          "type": "object"
+        },
+        "Modalities": {
+          "additionalProperties": false,
+          "description": "Items of each modality one request may carry.",
+          "properties": {
+            "image": {
+              "minimum": 0,
+              "title": "Image",
+              "type": "integer"
+            },
+            "video": {
+              "minimum": 0,
+              "title": "Video",
+              "type": "integer"
+            },
+            "audio": {
+              "minimum": 0,
+              "title": "Audio",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "image",
+            "video",
+            "audio"
+          ],
+          "title": "Modalities",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `vllm`: the engine `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "The engine's arguments, each named as vLLM names it; `flashinfer_sampler` is its sampler switch.",
+          "properties": {
+            "max_model_len": {
+              "minimum": 1,
+              "title": "Max Model Len",
+              "type": "integer"
+            },
+            "max_num_seqs": {
+              "minimum": 1,
+              "title": "Max Num Seqs",
+              "type": "integer"
+            },
+            "gpu_memory_utilization": {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Gpu Memory Utilization",
+              "type": "number"
+            },
+            "kv_cache_dtype": {
+              "const": "auto",
+              "title": "Kv Cache Dtype",
+              "type": "string"
+            },
+            "generation_config": {
+              "const": "vllm",
+              "title": "Generation Config",
+              "type": "string"
+            },
+            "limit_mm_per_prompt": {
+              "additionalProperties": false,
+              "description": "Items of each modality one request may carry.",
+              "properties": {
+                "image": {
+                  "minimum": 0,
+                  "title": "Image",
+                  "type": "integer"
+                },
+                "video": {
+                  "minimum": 0,
+                  "title": "Video",
+                  "type": "integer"
+                },
+                "audio": {
+                  "minimum": 0,
+                  "title": "Audio",
+                  "type": "integer"
+                }
+              },
+              "title": "Modalities",
+              "type": "object"
+            },
+            "enable_prefix_caching": {
+              "title": "Enable Prefix Caching",
+              "type": "boolean"
+            },
+            "mm_processor_cache_gb": {
+              "const": 0,
+              "title": "Mm Processor Cache Gb",
+              "type": "integer"
+            },
+            "flashinfer_sampler": {
+              "title": "Flashinfer Sampler",
+              "type": "boolean"
+            }
+          },
+          "title": "EngineSettings",
+          "type": "object",
+          "default": {
+            "max_model_len": 8192,
+            "max_num_seqs": 1,
+            "gpu_memory_utilization": 0.9,
+            "kv_cache_dtype": "auto",
+            "generation_config": "vllm",
+            "limit_mm_per_prompt": {
+              "image": 1,
+              "video": 0,
+              "audio": 0
+            },
+            "enable_prefix_caching": false,
+            "mm_processor_cache_gb": 0,
+            "flashinfer_sampler": false
+          }
+        }
+      },
+      "title": "VllmParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.describe_scene outputs",
+    "type": "object",
+    "properties": {
+      "scene": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The visible environment of one frame of a recorded call: number of tiles, cameras on and people visible, layout, and whether other people or distractions are seen. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; counts, and flags of 1 or 0. Resolution: One row for the one frame described."
+      },
+      "tiles": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Per participant tile: camera on, people visible, setting, background, lighting, head framing and distractions. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; counts, and flags of 1 or 0. Resolution: One row per tile of the frame."
+      },
+      "notes": {
+        "title": "PlainText",
+        "$ref": "#/$defs/PlainText",
+        "description": "The model's one-sentence remark about the frame. Units: Text. Resolution: One per frame."
+      }
+    },
+    "required": [
+      "notes",
+      "scene",
+      "tiles"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      },
+      "PlainText": {
+        "additionalProperties": false,
+        "description": "Text held in canonical form (`canonical_text`), identified by its content.\n\n`identity` is `\"content:\" + value_digest(IDENTITY_TYPE, {\"content\": content})`, derived by validation:\nomitted, it is filled in; supplied, it must equal the derived one.",
+        "properties": {
+          "format": {
+            "default": "text@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "identity"
+        ],
+        "title": "PlainText",
+        "type": "object",
+        "x-senselab-format": "text@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "transformers",
+      "version": "3",
+      "stack": "transformers",
+      "devices": [
+        "cuda",
+        "mps",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (ISC) AND (LicenseRef-NVIDIA-Proprietary) AND (MIT) AND (MIT-CMU) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.describe_scene/transformers: 64 packages",
+        "verified": {
+          "date": "2026-12-22",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "vllm",
+      "version": "2",
+      "stack": "vllm",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT) AND (Apache-2.0 AND BSD-2-Clause) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause) AND (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause AND ISC) AND (BSD-3-Clause-Clear) AND (CC0-1.0 OR Apache-2.0) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (ISC) AND (LGPL-2.1-only) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (LicenseRef-NVIDIA-Proprietary) AND (LicenseRef-NVIDIA-Software-License-Agreement) AND (LicenseRef-repoze-bsd-derived) AND (MIT) AND (MIT OR Apache-2.0) AND (MIT-0) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Unlicense) AND (Zlib)",
+        "commercial_use": "unknown",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.describe_scene/vllm: 238 packages",
+        "verified": {
+          "date": "2026-12-22",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.DescribeScene",
+    "function": "video.describe_scene"
+  },
+  "stacks": [
+    "transformers",
+    "vllm"
+  ],
+  "devices": [
+    "cpu",
+    "cuda",
+    "mps"
+  ],
+  "models": [
+    {
+      "id": "Qwen/Qwen3-VL-4B-Instruct",
+      "name": "Qwen3VL_4B",
+      "gives": {
+        "video.describe_scene": "a description of the surroundings a frame shows"
+      },
+      "revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+      "tasks": [
+        "video.describe_scene"
+      ],
+      "default_for": [
+        "video.describe_scene"
+      ],
+      "backends": [
+        "transformers",
+        "vllm"
+      ],
+      "stacks": [
+        "transformers",
+        "vllm"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Qwen/Qwen3-VL-4B-Instruct README.md at ebb281ec70b05090aa6165b016eac8ec08e71b17 (license apache-2.0; the repository ships no license file)",
+        "verified": {
+          "date": "2026-12-26",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    }
+  ],
+  "default_model": "Qwen/Qwen3-VL-4B-Instruct@ebb281ec70b05090aa6165b016eac8ec08e71b17",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. Why this one: Its license is Apache-2.0, it needs no sign-up, and its `transformers` backend runs on a CPU, an NVIDIA GPU, or an Apple GPU; its speed and memory on a CPU were not measured. No more accurate model is recorded here."
+}

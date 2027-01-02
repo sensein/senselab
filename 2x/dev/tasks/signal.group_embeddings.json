@@ -1,0 +1,621 @@
+{
+  "task": "signal.group_embeddings",
+  "version": "2",
+  "kind": "transform",
+  "description": "Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its second on alike.\n\nEach value is one `Embedding` or many as `EmbeddingRows`, all of one space; `source` and `row` of the result say\nwhich value and which of its rows each embedding was. An `Absent` value, such as that of a recording that cannot be\nread, is named in `absent_source` with its cause, and the others are grouped; with every value absent the result is\nthe first's absence, and with one whose cause is the environment's it is that absence. The embeddings are clustered\nby average linkage on cosine distance, cut at the upper similarity of `band`. An embedding that fits no group\nclearly is `unsure`, and one of a group that is too small is `left_out`; neither has a label. The order of the\nembeddings changes only which group is `P0`. The similarity to a group is to all that were clustered in it or joined\nit, the unsure ones included.\n\nReasons to be unsure are `not-close-enough` (less like its closest group than the upper similarity),\n`nearer-another-group` (than its own), `fits-two-groups`, and `no-sure-group` (no embedding of its group is clearly\nin it). A group that is left out has no name, and makes an embedding of another unsure only when it is nearer.\nReasons to be left out are `small-group`, and `no-group-near` for one that was not clustered itself and is less like\nevery group than the lower similarity.",
+  "limits": [
+    "Set `band`, two similarities, for your model; no model has a packaged value yet. `sl.evaluation.choose_band` suggests one from people you know, at least three with two recordings each. It names the two people who are most alike and the similarity at which they are joined. People more alike than these two may be merged. Include relatives if you study families: with only strangers known, people of a family were merged in 26.7 % of the runs of a simulation, no better than with a fixed band of 0.4 to 0.6.",
+    "With relatives known they were merged in 2.1 % of the runs, when the new people were about as alike as the known ones. More alike people are merged far more often. In a small check with known people 0.7 alike and three in ten turns very noisy, new people were merged in 1 of 116 sets when they were 0.7 alike too, in 50 when 0.8 and in 115 when 0.9. Alike is before the noise here: the similarities measured between their recordings were 0.46, 0.53 and 0.60.",
+    "One person had two groups in 9.8 % of the runs: look at `may_be_one`. `choose_band` gives no band in about a third of the cases where one could work, and then says who overlaps and what to do. It names recordings to listen to, for a wrong name, noise or a second voice. A run counts as merged when more than 2 % of the turns are in another person's group. All of this is on made-up vectors, not on real voices or faces.",
+    "To choose by hand, group the known people with several second numbers. Take a `band` at which no two of them share a label, and of several such bands the one that leaves the fewest of them without a label. Do not take it from the similarities of all pairs: many pairs of unlike people hide the few that are alike. Either way, check the groups on recordings that you kept back.",
+    "A `band` that is too low merges people into one group. One that is too high splits a person or leaves many embeddings out as `small-group`, which does not mean that the recordings are bad.",
+    "A value is for one model. Centered embeddings and those of another model need their own.",
+    "Faces that are small, cut by the edge, turned or blurred can end in another person's group. Leave out the small and the cut ones first, by the `face_height_read` and the box that `video.face_embeddings` gives, as its example does.",
+    "The grouping was tested on made-up vectors only, never on real voices or faces, of adults or of children.",
+    "People who look or sound alike, such as parents, children and siblings, can end in one group, and no line says so. A `lowest_similarity` under the first number of `band` says that two members are unlike. That there is none does not mean one person: on made-up vectors, with a band around the threshold, it missed the one mixed group.",
+    "On made-up vectors, two people were in one group at a band of 0.4 to 0.6 when the mean similarity between their recordings was 0.64, against 0.80 between those of one person, with 6, 20 or 50 turns alike. At 0.4 to 0.7 they were not. Where three in ten turns were noisy, the mean was 0.54, and they were normally in one group all the same. A person with 6 of 185 turns whose recordings were 0.48 like another's was `left_out`, not merged; with 20 turns they had a group.",
+    "`may_be_one` lists the closest pairs of groups. Listen to or look at both; do not merge automatically.",
+    "A child's voice and face change. One child can become two groups, or join a sibling; this was not tested. Group recordings of about one age, and check by hand.",
+    "Small groups are often short or noisy samples, but also people who appear briefly. `min_group_fraction` leaves them out; with 0, each counts as a group.",
+    "`label` is empty for the rows that are `unsure` or `left_out`, and `sizes` does not count them.",
+    "One embedding of a recording with several speakers is a mixture of them. Cut the recording into turns first, as the second example does.",
+    "Labels are local to one list: P0 of one family, or of one call, is not P0 of another. A pipeline that gathers turns without `over` groups within each recording.",
+    "In a pipeline, a recording that fails blocks the group it is in. `results.failures` names it: take it out of the dataset and run again.",
+    "If the turns or the embedding of one recording could not be made at that time, its whole group is absent with that cause. Run again.",
+    "Embeddings that can identify a person are identifying data, and the groups link the recordings of one person. Labels beside file names show who was where."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'signal.group_embeddings'",
+      "task_version": "optional; the declared version, '2'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['band'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "signal.group_embeddings",
+      "inputs": {
+        "embeddings": "<object>"
+      },
+      "params": {
+        "band": [
+          0.4,
+          0.6
+        ]
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "signal.group_embeddings inputs",
+    "type": "object",
+    "properties": {
+      "embeddings": {
+        "title": "list[Embedded]",
+        "description": "The embeddings to group, all of one model: one per recording, or many rows from one recording. Give a list of Embedding, EmbeddingRows or ReducedEmbeddings, at least one."
+      }
+    },
+    "required": [
+      "embeddings"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `signal.group_embeddings`: the `band`, the smallest group, and how much is clustered and listed.",
+    "properties": {
+      "band": {
+        "contract_probe": [
+          0.4,
+          0.6
+        ],
+        "description": "Must be given, as no model has a packaged value yet: two cosine similarities, the smaller first, such as `(0.4, 0.6)`. From the second on, an embedding is taken as like a group, by its mean similarity to the members; under the first, as unlike it; between them it is not sure. The task's page says how to choose them for your model.",
+        "examples": [
+          [
+            0.4,
+            0.6
+          ]
+        ],
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number"
+          },
+          {
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number"
+          }
+        ],
+        "title": "Band",
+        "type": "array"
+      },
+      "min_group_fraction": {
+        "default": 0.05,
+        "description": "Smallest group kept, as a fraction of all embeddings; the embeddings of a smaller one are left out. Small groups are often short or noisy samples, but also people who appear briefly. With 0 every group is kept, and each such sample counts as a group.",
+        "examples": [
+          0.0
+        ],
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Min Group Fraction",
+        "type": "number"
+      },
+      "max_clustered": {
+        "default": 2000,
+        "description": "Most embeddings clustered with one another; of more, a sample is clustered and the others join the group they are most similar to. Memory grows with its square.",
+        "examples": [
+          500
+        ],
+        "minimum": 2,
+        "title": "Max Clustered",
+        "type": "integer"
+      },
+      "max_pairs": {
+        "default": 100,
+        "description": "Most pairs of groups listed in `may_be_one`, the most alike first; `may_be_one_count` counts them all.",
+        "examples": [
+          10
+        ],
+        "minimum": 0,
+        "title": "Max Pairs",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "band"
+    ],
+    "title": "GroupEmbeddingsParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "signal.group_embeddings outputs",
+    "type": "object",
+    "properties": {
+      "groups": {
+        "title": "EmbeddingGroups",
+        "$ref": "#/$defs/EmbeddingGroups",
+        "description": "The group of each embedding, such as one per person: `label` where it is clearly in one, else a `status` of `unsure` or `left_out` with its `reason`. `nearest` and `second_nearest` name the two closest groups and do not say that the embedding is in them. Units: `label` is P0, P1, ... in order of first appearance; `similarity`, `second_similarity` and those of `may_be_one` are mean cosine similarities, from -1 to 1. `lowest_similarity`, one per group, is the lowest cosine between two of its members. Resolution: One row per embedding. `source` is the place of its value in the list, from 0, and `row` its row in that value, always 0 for an `Embedding`; rows of `EmbeddingRows` that hold no embedding are not listed. In a pipeline that groups over records with one value each, `family.records[source]` is the recording: the records are in the order of their ids sorted as text, `visit10` before `visit2`. With several embeddings per recording as single values, `source` counts them recording by recording, in the order of the clips. `print(results.lineage('groups', 'f1'))` lists where each value of group `f1` came from. `absent_source` has the place, counted alike, of each value that was absent, such as that of a recording without what is asked for, and `absent_cause` why. A recording whose turns are absent has one place; one with an empty list of turns has none."
+      }
+    },
+    "required": [
+      "groups"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "EmbeddingGroups": {
+        "additionalProperties": false,
+        "description": "The group of each of a list of embeddings, a row per embedding in the order given.\n\n`label` is `P0`, `P1`, ... by first appearance, on `grouped` rows alone; a label is local to the list it was made\non. An `unsure` or `left_out` row has a `reason` in its place.\n\n`source` is the place, in the list given, of the value that held the embedding, and `row` its row there: 0 for an\n`Embedding`. A row of `EmbeddingRows` without an embedding is not here.\n\n`absent_source` is the place of each value of that list that was absent as a whole, and `absent_cause` why: a\ncause of the content. A value whose every row lacks an embedding is not one of them.\n\n`nearest` and `second_nearest` are the two most similar groups with a label, and `similarity` and\n`second_similarity` the mean cosine to their members, the embedding itself left out. The only one with its label has\nno nearest, and the closest other group as its second. Only `label` says that an embedding is in a group.\n\nThe embeddings are in `space`, in which two at least `same_from` alike were taken as the same and two under\n`different_below` as different. `clustered` is how many were compared with one another: of more, a sample was, and\nthe others joined the groups found in it.\n\n`lowest_similarity` holds, per group in the order of the labels, the lowest cosine between two embeddings with its\nlabel, a NaN for a group of one. `may_be_one` are the closest pairs of groups at least `different_below` alike,\nthe most alike first, and `may_be_one_count` how many such pairs there are.",
+        "properties": {
+          "format": {
+            "default": "embedding-groups@2.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "space": {
+            "minLength": 1,
+            "title": "Space",
+            "type": "string"
+          },
+          "same_from": {
+            "maximum": 1,
+            "minimum": -1,
+            "title": "Same From",
+            "type": "number"
+          },
+          "different_below": {
+            "maximum": 1,
+            "minimum": -1,
+            "title": "Different Below",
+            "type": "number"
+          },
+          "source": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Source",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "row": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Row",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "label": {
+            "items": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Label",
+            "type": "array"
+          },
+          "status": {
+            "items": {
+              "enum": [
+                "grouped",
+                "unsure",
+                "left_out"
+              ],
+              "type": "string"
+            },
+            "title": "Status",
+            "type": "array"
+          },
+          "reason": {
+            "items": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z]+(-[a-z]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Reason",
+            "type": "array"
+          },
+          "nearest": {
+            "items": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Nearest",
+            "type": "array"
+          },
+          "similarity": {
+            "description": "1-D array. One cosine per embedding or per group, from -1 to 1; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Similarity",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "second_nearest": {
+            "items": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Second Nearest",
+            "type": "array"
+          },
+          "second_similarity": {
+            "description": "1-D array. One cosine per embedding or per group, from -1 to 1; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Second Similarity",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clustered": {
+            "minimum": 1,
+            "title": "Clustered",
+            "type": "integer"
+          },
+          "lowest_similarity": {
+            "description": "1-D array. One cosine per embedding or per group, from -1 to 1; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Lowest Similarity",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "may_be_one": {
+            "default": [],
+            "items": {
+              "additionalProperties": false,
+              "description": "Two groups that may be one, by label, and the mean cosine between their members.",
+              "properties": {
+                "first": {
+                  "minLength": 1,
+                  "title": "First",
+                  "type": "string"
+                },
+                "second": {
+                  "minLength": 1,
+                  "title": "Second",
+                  "type": "string"
+                },
+                "similarity": {
+                  "maximum": 1,
+                  "minimum": -1,
+                  "title": "Similarity",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "first",
+                "second",
+                "similarity"
+              ],
+              "title": "GroupPair",
+              "type": "object"
+            },
+            "title": "May Be One",
+            "type": "array"
+          },
+          "may_be_one_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "May Be One Count",
+            "type": "integer"
+          },
+          "absent_source": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Absent Source",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "absent_cause": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Absent Cause",
+            "type": "array"
+          }
+        },
+        "required": [
+          "space",
+          "same_from",
+          "different_below",
+          "source",
+          "row",
+          "label",
+          "status",
+          "reason",
+          "nearest",
+          "similarity",
+          "second_nearest",
+          "second_similarity",
+          "clustered",
+          "lowest_similarity",
+          "absent_source",
+          "absent_cause"
+        ],
+        "title": "EmbeddingGroups",
+        "type": "object",
+        "x-senselab-format": "embedding-groups@2.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "2",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of signal.group_embeddings/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "signal.GroupEmbeddings",
+    "function": "signal.group_embeddings"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

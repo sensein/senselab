@@ -1,0 +1,582 @@
+{
+  "task": "text.valence",
+  "version": "1",
+  "kind": "transform",
+  "description": "Reduce each scored span of a text to one signed number: its positive less its negative score, in [-1, 1].\n\nThe output is a row per span, labeled `valence`. A span that does not hold both labels once is refused.",
+  "limits": [
+    "Other labels, such as neutral, do not enter the number.",
+    "Every span needs both labels; with an emotion model, name them in `positive` and `negative`."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.valence'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "text.valence",
+      "inputs": {
+        "scores": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.valence inputs",
+    "type": "object",
+    "properties": {
+      "scores": {
+        "title": "TextSpans",
+        "description": "Spans of a text with a score per label, positive and negative among them. Give the TextSpans object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/TextSpans"
+      }
+    },
+    "required": [
+      "scores"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TextSpans": {
+        "additionalProperties": false,
+        "description": "Columnar labelled character spans `[start[i], end[i])` over the text whose content identity is `text`.\n\nOffsets count code points of the text's canonical content, of `length` code points, with\n`0 <= start <= end <= length`; `score` is an optional finite score per span. No spans is a valid answer: none\nwas found, or the text had nothing to read.",
+        "properties": {
+          "format": {
+            "default": "text-spans@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^content:[0-9a-f]{64}$",
+                "description": "`content:` and 64 lowercase hex digits, the identity of the text",
+                "examples": [
+                  "content:0000000000000000000000000000000000000000000000000000000000000000"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "content"
+                ],
+                "additionalProperties": false,
+                "description": "`{\"content\": \"<the text>\"}`, from which the identity is computed",
+                "examples": [
+                  {
+                    "content": "My name is Ada."
+                  }
+                ]
+              }
+            ]
+          },
+          "length": {
+            "description": "Length of the text in code points.",
+            "minimum": 0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "start": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "end": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "score": {
+            "anyOf": [
+              {
+                "description": "1-D array. One finite score per span.",
+                "items": {
+                  "type": "number"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          }
+        },
+        "required": [
+          "text",
+          "length",
+          "start",
+          "end",
+          "label"
+        ],
+        "title": "TextSpans",
+        "type": "object",
+        "x-senselab-format": "text-spans@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `text.valence`: the labels whose scores are the `positive` and the `negative` side.",
+    "properties": {
+      "positive": {
+        "contract_probe": "phone",
+        "default": "positive",
+        "description": "The label whose score counts for.",
+        "examples": [
+          "joy"
+        ],
+        "minLength": 1,
+        "title": "Positive",
+        "type": "string"
+      },
+      "negative": {
+        "contract_probe": "call",
+        "default": "negative",
+        "description": "The label whose score counts against.",
+        "examples": [
+          "sadness"
+        ],
+        "minLength": 1,
+        "title": "Negative",
+        "type": "string"
+      }
+    },
+    "title": "ValenceParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.valence outputs",
+    "type": "object",
+    "properties": {
+      "valence": {
+        "title": "TextSpans",
+        "$ref": "#/$defs/TextSpans",
+        "description": "The positive score less the negative score of each scored span of a text. Units: From -1 to 1; `start`/`end` are character offsets into the text. Resolution: One row per span of the scores given."
+      }
+    },
+    "required": [
+      "valence"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TextSpans": {
+        "additionalProperties": false,
+        "description": "Columnar labelled character spans `[start[i], end[i])` over the text whose content identity is `text`.\n\nOffsets count code points of the text's canonical content, of `length` code points, with\n`0 <= start <= end <= length`; `score` is an optional finite score per span. No spans is a valid answer: none\nwas found, or the text had nothing to read.",
+        "properties": {
+          "format": {
+            "default": "text-spans@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "text": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Text",
+            "type": "string"
+          },
+          "length": {
+            "description": "Length of the text in code points.",
+            "minimum": 0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "start": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "end": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "score": {
+            "anyOf": [
+              {
+                "description": "1-D array. One finite score per span.",
+                "items": {
+                  "type": "number"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          }
+        },
+        "required": [
+          "text",
+          "length",
+          "start",
+          "end",
+          "label"
+        ],
+        "title": "TextSpans",
+        "type": "object",
+        "x-senselab-format": "text-spans@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.valence/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.Valence",
+    "function": "text.valence"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

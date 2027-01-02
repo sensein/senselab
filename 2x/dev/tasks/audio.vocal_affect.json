@@ -1,0 +1,1191 @@
+{
+  "task": "audio.vocal_affect",
+  "version": "1",
+  "kind": "transform",
+  "description": "Score how a voice sounds in mono speech: `valence`, `arousal`, and `dominance`, one row per window.\n\n`spans` says where to look: any `Intervals` on the audio's clock, such as the turns of `audio.diarize`. Without it\nthe whole recording is one span. Each span is windowed on its own, and its rows have its label; without `spans` the\nrows are labeled by their number. A span no longer than a window is one window, and a longer one ends in a full\nwindow that may overlap the one before. A span outside the audio is refused.\n\nThe numbers are the model's own. It learned the average of raters' scores on a scale from 1 to 7, moved to 0 to 1:\n`valence` 0 very negative and 1 very positive, `arousal` 0 very calm and 1 very active, `dominance` 0 very weak and\n1 very strong. About 0.5 is the middle of the scale. A number can fall a little outside 0 to 1. A window shorter\nthan `min_length_s` (1 second unless set) or than 25 milliseconds, or whose samples are all equal, has missing\nvalues (NaN).\n\nThe default model is refused until you allow it: its card gives MIT, but it was trained on MSP-Podcast, whose\nacademic agreement allows non-commercial research only. To allow it:\n`allowed = {\"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes\"}`, then\n`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.\n\nIt does not look for a voice: noise or music gets numbers too. The numbers describe how a voice was heard by\nraters of other recordings; they do not measure what a person feels.\n\nLimit: on natural podcast speech (test set 3 of the Odyssey 2024 challenge, from MSP-Podcast), the authors give a\nconcordance correlation (CCC) with the raters' average of 0.577 for `valence`, 0.577 for `arousal`, and 0.405 for\n`dominance` (multi-task model;\nhttps://github.com/MSP-UTD/MSP-Podcast_Challenge/blob/main/Baseline_Model.pdf). The column labels of the model's\ncard give `arousal` and `dominance` the other way round. Raters agreed with each other only moderately:\nKrippendorff's alpha was 0.59, 0.61, and 0.58 on test set 3 of MSP-Podcast 2.0\n(https://arxiv.org/abs/2509.09791). Alpha and CCC are different measures. Not evaluated by senselab.\n\nLimit: trained on English podcasts, and not tested on other languages.\n\nLimit: tried on no children.\n\nLimit: do not read low values in speech affected by a speech or voice disorder as feelings. A sibling of this\nmodel, which names emotions, called 69 to 82 % of the less intelligible read speech of people with Parkinson's\ndisease, cerebral palsy, ALS, or similar conditions \"sad\", and 49 to 74 % of the more intelligible, against 4 % of\nthe read speech of others (https://arxiv.org/abs/2504.16283).\n\nLimit: the model was trained on turns of about 3 to 11 seconds. On 614 utterances of read English of 10 seconds\nor more (LibriSpeech), the values of a piece of 1 second were off from those of the utterance's first 12 seconds\nby 0.06 to 0.07 in the mean, of a piece of 0.5 seconds by 0.07 to 0.08, of a piece of 2.75 seconds by 0.03 to\n0.05; two utterances differ by about 0.1. A piece of 25 milliseconds gave numbers far outside 0 to 1.",
+  "limits": [
+    "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+    "The numbers are not measures of what a person feels, of mood, or of any clinical state. Not evaluated by senselab.",
+    "On natural podcast speech (MSP-Podcast, test set 3 of the Odyssey 2024 challenge), the authors give a concordance correlation (CCC) with the raters' average of 0.577 for `valence`, 0.577 for `arousal`, and 0.405 for `dominance` (multi-task model; https://github.com/MSP-UTD/MSP-Podcast_Challenge/blob/main/Baseline_Model.pdf). The column labels of the model's card give `arousal` and `dominance` the other way round. Raters agreed only moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test set 3 of MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).",
+    "English only, and trained on podcasts. Tried on no children.",
+    "The default model is refused until you allow it: its card gives MIT, but it was trained on MSP-Podcast, whose academic agreement allows non-commercial research only. To allow it: `allowed = {\"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes\"}`, then `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.",
+    "Do not read low values in speech affected by a speech or voice disorder as feelings. A sibling of this model, which names emotions, called 69 to 82 % of the less intelligible read speech of people with Parkinson's disease, cerebral palsy, ALS, or similar conditions \"sad\", and 49 to 74 % of the more intelligible, against 4 % of the read speech of others (https://arxiv.org/abs/2504.16283). That study did not test this model in the same way.",
+    "The model was trained on turns of about 3 to 11 seconds. On 614 utterances of read English of 10 seconds or more (LibriSpeech), the values of a piece of 1 second were off from those of the utterance's first 12 seconds by 0.06 to 0.07 in the mean, and of a piece of 2.75 seconds by 0.03 to 0.05; two utterances differ by about 0.1. With `min_length_s` 1, turns under 1 second get no values.",
+    "It does not look for a voice: noise or music gets numbers too."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'audio.vocal_affect'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says; one not in `required` may be left out",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes@00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9"
+      ],
+      "default": "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes@00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ]
+    },
+    "example": {
+      "task": "audio.vocal_affect",
+      "inputs": {
+        "audio": "<path>"
+      },
+      "params": {},
+      "model": "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes@00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.vocal_affect inputs",
+    "type": "object",
+    "properties": {
+      "audio": {
+        "title": "Audio",
+        "description": "The recording to score, one channel, at 16 kHz. Give a path to a local file, read when the call runs, or the Audio object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Audio"
+          }
+        ]
+      },
+      "spans": {
+        "title": "Intervals",
+        "description": "May be left out. Without it, the whole recording. With it, where to look: any intervals on the recording's clock, such as the turns of `audio.diarize`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "audio"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Audio": {
+        "additionalProperties": false,
+        "description": "A recording of one regular group named `audio` whose channels are all of type `audio`, in units of full scale.\n\nThe samples are linear and full scale is 1 (`AUDIO_UNITS`). A level in decibels or an envelope is a\n`RegularRecording`.\nHeld samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `\"content:\" +\nidentity_digest(\"audio@4\", {\"npy\": npy_digest(\"npy@1\", <the (channels, samples) data>),\n\"sampling_rate\": rate, \"channels\": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held\nwith its file's stamp) is `\"content:\" + identity_digest(\"audio-file@1\", {\"content\": <the root of the file's content\nidentity>, \"channels\": <each ChannelInfo's model_dump()>})`, so relabelled channels are another identity.",
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at one rate, held in `data` `(channels, samples)` or read from the sound file `source`.\n\nExactly one of `data` and `source` is given. A source group carries `source_stamp`, the stamp a\n`SourceReader` took of the file; validation reads no file. The stamp's layout and rate must match the\ndeclared channel count and rate. Samples are decoded only by `read` through a reader, which\nchecks the file still has the stamp, content included. A held group carries a file's stamp only as\n`decoded_from` builds it: with `decoded`, the `npy@1` digest of the samples the reader decoded, which\nthe held samples must still have; it is then identified as that file is.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "sampling_rate": {
+                      "exclusiveMinimum": 0,
+                      "title": "Sampling Rate",
+                      "type": "number"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                          "items": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "properties": {
+                            "dtype": {
+                              "type": "string"
+                            },
+                            "shape": {
+                              "items": {
+                                "type": "integer"
+                              },
+                              "type": "array"
+                            },
+                            "values": {
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "dtype",
+                            "shape",
+                            "values"
+                          ],
+                          "type": [
+                            "array",
+                            "object"
+                          ],
+                          "x-senselab-ndim": 2
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Data"
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Source"
+                    },
+                    "source_stamp": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "description": "What a sound file was when a reader opened it: its `FileStamp`, the layout of its samples.\n\n`header` is `value_digest(\"soundfile.info\", {frames, channels, samplerate, format, subtype})`;\n`frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel\nlayout the stamp was taken under, so a stamp of the same file under another layout is another stamp.",
+                          "properties": {
+                            "size": {
+                              "minimum": 0,
+                              "title": "Size",
+                              "type": "integer"
+                            },
+                            "header": {
+                              "minLength": 1,
+                              "title": "Header",
+                              "type": "string"
+                            },
+                            "chunk_size": {
+                              "minimum": 1,
+                              "title": "Chunk Size",
+                              "type": "integer"
+                            },
+                            "chunks": {
+                              "items": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "title": "Chunks",
+                              "type": "array"
+                            },
+                            "content": {
+                              "pattern": "^[0-9a-f]{64}$",
+                              "title": "Content",
+                              "type": "string"
+                            },
+                            "mtime_ns": {
+                              "title": "Mtime Ns",
+                              "type": "integer"
+                            },
+                            "inode": {
+                              "minimum": 0,
+                              "title": "Inode",
+                              "type": "integer"
+                            },
+                            "device": {
+                              "minimum": 0,
+                              "title": "Device",
+                              "type": "integer"
+                            },
+                            "frames": {
+                              "minimum": 0,
+                              "title": "Frames",
+                              "type": "integer"
+                            },
+                            "channels": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                                "properties": {
+                                  "name": {
+                                    "minLength": 1,
+                                    "title": "Name",
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "minLength": 1,
+                                    "title": "Type",
+                                    "type": "string"
+                                  },
+                                  "units": {
+                                    "minLength": 1,
+                                    "title": "Units",
+                                    "type": "string"
+                                  },
+                                  "placement": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Placement"
+                                  },
+                                  "reference": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Reference"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "type",
+                                  "units"
+                                ],
+                                "title": "ChannelInfo",
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "title": "Channels",
+                              "type": "array"
+                            },
+                            "sampling_rate": {
+                              "exclusiveMinimum": 0,
+                              "title": "Sampling Rate",
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "size",
+                            "header",
+                            "chunk_size",
+                            "chunks",
+                            "content",
+                            "mtime_ns",
+                            "inode",
+                            "device",
+                            "frames",
+                            "channels",
+                            "sampling_rate"
+                          ],
+                          "title": "SourceStamp",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "decoded": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Decoded"
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "sampling_rate"
+                  ],
+                  "title": "RegularGroup",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at the strictly increasing times `timestamps_ns`, one per `data` column.\n\nA NaN in `data` marks a sample missing from its channel at that time.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "timestamps_ns": {
+                      "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Timestamps Ns",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 1,
+                      "x-senselab-unit": "ns"
+                    },
+                    "data": {
+                      "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                      "items": {
+                        "items": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Data",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 2
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "timestamps_ns",
+                    "data"
+                  ],
+                  "title": "IrregularGroup",
+                  "type": "object"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "minLength": 1
+            },
+            "title": "Groups",
+            "type": "object"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "anchor",
+          "identity"
+        ],
+        "title": "Audio",
+        "type": "object"
+      },
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `audio.vocal_affect`: windows of `win_length_s` every `hop_length_s` inside each span.",
+    "properties": {
+      "win_length_s": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Window length in seconds, at most the model's longest input (12 s for the default model). None: windows of that length, tiling each span.",
+        "examples": [
+          4.0
+        ],
+        "title": "Win Length S"
+      },
+      "hop_length_s": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Seconds between window starts; None is half of `win_length_s`.",
+        "examples": [
+          0.5
+        ],
+        "title": "Hop Length S"
+      },
+      "min_length_s": {
+        "default": 1.0,
+        "description": "A window shorter than this, in seconds, gets missing values: the shorter the window, the further its values are from those of the whole utterance.",
+        "examples": [
+          0.5
+        ],
+        "minimum": 0,
+        "title": "Min Length S",
+        "type": "number"
+      }
+    },
+    "title": "VocalAffectParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "transformers": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.vocal_affect outputs",
+    "type": "object",
+    "properties": {
+      "affect": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "How the voice sounds, window by window: `valence` (0 very negative, 1 very positive), `arousal` (0 very calm, 1 very active), and `dominance` (0 very weak, 1 very strong), as the model learned them from raters' averages. `valence` and `arousal` are named as in `video.facial_affect`, where they run from -1 to 1. A window shorter than `min_length_s` (1 second unless set), or whose samples are all equal, is NaN. Units: Numbers that are about 0 to 1 and can fall a little outside; one column each. Windows are `start_ns`/`end_ns`, integer nanoseconds, labeled by their span, or by their number without `spans`. Resolution: One row per window: with `win_length_s`, windows of that length every `hop_length_s` (half the window when not given); without it, windows of 12 seconds, the model's longest input, that tile each span."
+      }
+    },
+    "required": [
+      "affect"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "audio",
+        "spans"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "transformers",
+      "version": "1",
+      "stack": "transformers",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.vocal_affect/transformers: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "audio.VocalAffect",
+    "function": "audio.vocal_affect"
+  },
+  "stacks": [
+    "transformers"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
+      "name": "OdysseyWavLM",
+      "gives": {
+        "audio.vocal_affect": "valence, arousal, and dominance heard in a voice"
+      },
+      "revision": "00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9",
+      "tasks": [
+        "audio.vocal_affect"
+      ],
+      "default_for": [
+        "audio.vocal_affect"
+      ],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "MIT",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes README.md at 00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9 (license mit)",
+        "verified": {
+          "date": "2026-12-30",
+          "how": "hf-card"
+        }
+      },
+      "unclear": "its card names the training data MSP-Podcast, whose academic license allows internal non-commercial research only (https://lab-msp.com/MSP/publications/Busso-FDPDTUA-MSP-Podcast-v4.pdf)"
+    }
+  ],
+  "default_model": "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes@00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. This one is an exception: a run refuses `3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes` until you accept the terms. Why this one: Its card gives MIT and it needs no sign-up, but its training data has non-commercial terms; no other model here does this task. No more accurate model is recorded here."
+}

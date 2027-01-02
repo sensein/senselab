@@ -1,0 +1,1469 @@
+{
+  "task": "audio.speech_to_text",
+  "version": "1",
+  "kind": "transform",
+  "description": "Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is `word`.",
+  "limits": [
+    "`qwen-asr` keeps what it writes, repeats that the model made up too. Its backend param `cut_repeats=True` cuts 20 or more copies on end to one, which also shortens real repeats, as in stuttering and syllable tasks. `crisperwhisper` cuts only where its text would otherwise run into `max_new_tokens`, from 40 copies on (`copies_to_cut`); a text that ends by itself keeps all of them. Its `cut_repeats=False` turns the cut off: a recording on which it writes one syllable on and on until the limit is then refused, unless `accept_cut_off=True`. `crisperwhisper` also decodes slow speech a second time, unless `decode_again=False`. The run counts the repeats removed and the windows decoded again, and says where, in the provenance (`senselab:validation`). A model can also leave out repeats by itself, which nothing counts. Children and people who stutter were not tested.",
+    "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+    "Accuracy falls with noise, overlapping talkers, distant microphones and accents or ages unlike the model's training data; check a sample by hand before relying on it.",
+    "Most models tidy speech: they drop fillers, repetitions and false starts. Use `crisperwhisper` when disfluencies matter.",
+    "Disordered, child or very slow speech is transcribed less accurately.",
+    "Whisper models can produce fluent text during silence or noise; check transcripts of quiet stretches.",
+    "`transformers` hears 30 seconds at once. It cuts a longer recording into pieces that do not overlap, each at the quietest place of its last `cut_within_s` seconds (5 when not given). Where nobody pauses in them, a word can be cut in two and heard wrongly. Each piece has one language: where a recording changes from one language to another inside a piece, one of the two can be missing.",
+    "With `transformers` the run warns when times cannot be right: a segment too short for its text or out of order with the one beside it, or more than 5 seconds as loud as speech in no segment. It names the recordings, and `senselab.doubtful.doubtful_times(results)` gives the places. The other backends do not check this.",
+    "With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a phrase. The backend param `accept_cut_off` returns the transcript as it is, and `results.reply_notes` counts the windows that were cut off.",
+    "With `transformers` at `word` and `segment`, and with `crisperwhisper` at `word`, a start or end the model did not report is filled in by senselab. `results.reply_notes` counts how many starts and ends were filled in, as `filled_in_starts` and `filled_in_ends`; the times themselves do not change.",
+    "With no `language` the model detects it and the transcript holds it; `und` means it could not be told, or more than one was heard. Give `language` for recordings of a few words, for children and for disordered speech, and when a recording is cut into short pieces: one piece heard in another language makes the joined transcript `und`. `canary-qwen` cannot detect: the run says it took English.",
+    "Measured with Whisper on English sentences of 2 to 10 seconds read by children, native speakers of Mandarin: the language was left open in 219 of 832 and wrong in 21; with a child's sentences joined to 1 to 2 minutes it was left open in 1 of 104 and never wrong. Disordered speech and children who are native speakers of English were not tried, so give `language` when you know it.",
+    "On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may answer the same input differently, by how much is not known.",
+    "On mps, `crisperwhisper` may not be reproducible: another run may answer the same input differently, by how much is not known.",
+    "`results.reply_notes` counts what was left out of the model's replies, or changed in them: `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing; `filled_in_starts`, starts the model did not report, filled in by senselab; `filled_in_ends`, ends the model did not report, filled in by senselab.",
+    "The result's record, under `senselab:validation`, counts: `doubtful_times`, places where a time cannot be right, of the three kinds that follow; `crowded_segments`, segments too short for their text; `unordered_segments`, segments out of order with the one beside them; `speech_outside_segments`, stretches of speech that are in no segment."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'audio.speech_to_text'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+        "nyralabs/CrisperWhisper2.0_turbo@de0369c8a68025b7f6e86387b6eb5a3b369787c8",
+        "nvidia/canary-qwen-2.5b@b1469e1bba1cfe140205529c79c434ca47180960",
+        "Qwen/Qwen3-ASR-1.7B@7278e1e70fe206f11671096ffdd38061171dd6e5",
+        "drivendata/pasketti-word@7756647568342982e5f9777f1c34fdcd5fa59866"
+      ],
+      "default": "openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "transformers",
+        "crisperwhisper",
+        "qwen-asr",
+        "canary-qwen"
+      ],
+      "stacks": [
+        "crisperwhisper",
+        "nemo",
+        "qwen-asr",
+        "transformers"
+      ]
+    },
+    "example": {
+      "task": "audio.speech_to_text",
+      "inputs": {
+        "audio": "<path>"
+      },
+      "params": {},
+      "model": "openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.speech_to_text inputs",
+    "type": "object",
+    "properties": {
+      "audio": {
+        "title": "Audio",
+        "description": "The speech to transcribe, one channel. Give a path to a local file, read when the call runs, or the Audio object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Audio"
+          }
+        ]
+      }
+    },
+    "required": [
+      "audio"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Audio": {
+        "additionalProperties": false,
+        "description": "A recording of one regular group named `audio` whose channels are all of type `audio`, in units of full scale.\n\nThe samples are linear and full scale is 1 (`AUDIO_UNITS`). A level in decibels or an envelope is a\n`RegularRecording`.\nHeld samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `\"content:\" +\nidentity_digest(\"audio@4\", {\"npy\": npy_digest(\"npy@1\", <the (channels, samples) data>),\n\"sampling_rate\": rate, \"channels\": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held\nwith its file's stamp) is `\"content:\" + identity_digest(\"audio-file@1\", {\"content\": <the root of the file's content\nidentity>, \"channels\": <each ChannelInfo's model_dump()>})`, so relabelled channels are another identity.",
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at one rate, held in `data` `(channels, samples)` or read from the sound file `source`.\n\nExactly one of `data` and `source` is given. A source group carries `source_stamp`, the stamp a\n`SourceReader` took of the file; validation reads no file. The stamp's layout and rate must match the\ndeclared channel count and rate. Samples are decoded only by `read` through a reader, which\nchecks the file still has the stamp, content included. A held group carries a file's stamp only as\n`decoded_from` builds it: with `decoded`, the `npy@1` digest of the samples the reader decoded, which\nthe held samples must still have; it is then identified as that file is.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "sampling_rate": {
+                      "exclusiveMinimum": 0,
+                      "title": "Sampling Rate",
+                      "type": "number"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                          "items": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "properties": {
+                            "dtype": {
+                              "type": "string"
+                            },
+                            "shape": {
+                              "items": {
+                                "type": "integer"
+                              },
+                              "type": "array"
+                            },
+                            "values": {
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "dtype",
+                            "shape",
+                            "values"
+                          ],
+                          "type": [
+                            "array",
+                            "object"
+                          ],
+                          "x-senselab-ndim": 2
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Data"
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Source"
+                    },
+                    "source_stamp": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "description": "What a sound file was when a reader opened it: its `FileStamp`, the layout of its samples.\n\n`header` is `value_digest(\"soundfile.info\", {frames, channels, samplerate, format, subtype})`;\n`frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel\nlayout the stamp was taken under, so a stamp of the same file under another layout is another stamp.",
+                          "properties": {
+                            "size": {
+                              "minimum": 0,
+                              "title": "Size",
+                              "type": "integer"
+                            },
+                            "header": {
+                              "minLength": 1,
+                              "title": "Header",
+                              "type": "string"
+                            },
+                            "chunk_size": {
+                              "minimum": 1,
+                              "title": "Chunk Size",
+                              "type": "integer"
+                            },
+                            "chunks": {
+                              "items": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "title": "Chunks",
+                              "type": "array"
+                            },
+                            "content": {
+                              "pattern": "^[0-9a-f]{64}$",
+                              "title": "Content",
+                              "type": "string"
+                            },
+                            "mtime_ns": {
+                              "title": "Mtime Ns",
+                              "type": "integer"
+                            },
+                            "inode": {
+                              "minimum": 0,
+                              "title": "Inode",
+                              "type": "integer"
+                            },
+                            "device": {
+                              "minimum": 0,
+                              "title": "Device",
+                              "type": "integer"
+                            },
+                            "frames": {
+                              "minimum": 0,
+                              "title": "Frames",
+                              "type": "integer"
+                            },
+                            "channels": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                                "properties": {
+                                  "name": {
+                                    "minLength": 1,
+                                    "title": "Name",
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "minLength": 1,
+                                    "title": "Type",
+                                    "type": "string"
+                                  },
+                                  "units": {
+                                    "minLength": 1,
+                                    "title": "Units",
+                                    "type": "string"
+                                  },
+                                  "placement": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Placement"
+                                  },
+                                  "reference": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Reference"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "type",
+                                  "units"
+                                ],
+                                "title": "ChannelInfo",
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "title": "Channels",
+                              "type": "array"
+                            },
+                            "sampling_rate": {
+                              "exclusiveMinimum": 0,
+                              "title": "Sampling Rate",
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "size",
+                            "header",
+                            "chunk_size",
+                            "chunks",
+                            "content",
+                            "mtime_ns",
+                            "inode",
+                            "device",
+                            "frames",
+                            "channels",
+                            "sampling_rate"
+                          ],
+                          "title": "SourceStamp",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "decoded": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Decoded"
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "sampling_rate"
+                  ],
+                  "title": "RegularGroup",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at the strictly increasing times `timestamps_ns`, one per `data` column.\n\nA NaN in `data` marks a sample missing from its channel at that time.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "timestamps_ns": {
+                      "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Timestamps Ns",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 1,
+                      "x-senselab-unit": "ns"
+                    },
+                    "data": {
+                      "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                      "items": {
+                        "items": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "properties": {
+                        "dtype": {
+                          "type": "string"
+                        },
+                        "shape": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "type": "array"
+                        },
+                        "values": {
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "dtype",
+                        "shape",
+                        "values"
+                      ],
+                      "title": "Data",
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "x-senselab-ndim": 2
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "timestamps_ns",
+                    "data"
+                  ],
+                  "title": "IrregularGroup",
+                  "type": "object"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "minLength": 1
+            },
+            "title": "Groups",
+            "type": "object"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "anchor",
+          "identity"
+        ],
+        "title": "Audio",
+        "type": "object"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `audio.speech_to_text`.\n\nThe transcript holds the language, given or detected, or `und` when it could not be told or parts of the recording\nare in different ones.\nA model that cannot detect one leaves it out.",
+    "properties": {
+      "language": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The language spoken: a code such as `en`, or its English name; of `en-US` only `en` counts. None: the model detects it; `canary-qwen` assumes English.",
+        "title": "Language"
+      },
+      "timestamps": {
+        "default": "word",
+        "description": "The finest level that has times: each word, each segment, or none. `canary-qwen` gives no times.",
+        "enum": [
+          "word",
+          "segment",
+          "none"
+        ],
+        "title": "Timestamps",
+        "type": "string"
+      }
+    },
+    "title": "SpeechToTextParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "transformers": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `transformers`.",
+      "properties": {
+        "max_new_tokens": {
+          "default": 444,
+          "description": "The most tokens generated for a piece.",
+          "maximum": 444,
+          "minimum": 1,
+          "title": "Max New Tokens",
+          "type": "integer"
+        },
+        "accept_cut_off": {
+          "default": false,
+          "description": "Whether to return a transcript that lost text at `max_new_tokens`, which is refused otherwise. The run records how many windows were cut off, and where. Do not mask private speech from such a transcript.",
+          "title": "Accept Cut Off",
+          "type": "boolean"
+        },
+        "cut_within_s": {
+          "default": 5.0,
+          "description": "How much of the end of 30 s, in seconds, is searched for the quietest place to cut a recording that is longer than the model hears at once. 0 cuts every 30 s, also inside a word.",
+          "maximum": 15.0,
+          "minimum": 0,
+          "title": "Cut Within S",
+          "type": "number"
+        },
+        "batch_size": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The pieces run at once. None: as many as the request has recordings.",
+          "title": "Batch Size"
+        },
+        "min_language_probability": {
+          "default": 0.8,
+          "description": "Least probability at which the language detected in 30 s of a recording counts, when the call gives no `language`. A recording is `und` when none counts, or when they differ.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Language Probability",
+          "type": "number"
+        }
+      },
+      "title": "TransformersParams",
+      "type": "object"
+    },
+    "crisperwhisper": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `crisperwhisper`.",
+      "properties": {
+        "engine": {
+          "default": "transformers",
+          "description": "What runs the model: `transformers`, or `ct2` (CTranslate2).",
+          "enum": [
+            "ct2",
+            "transformers"
+          ],
+          "title": "Engine",
+          "type": "string"
+        },
+        "max_new_tokens": {
+          "default": 256,
+          "description": "The most tokens generated for a window of 30 s.",
+          "maximum": 439,
+          "minimum": 1,
+          "title": "Max New Tokens",
+          "type": "integer"
+        },
+        "accept_cut_off": {
+          "default": false,
+          "description": "Whether to return a transcript that lost text at `max_new_tokens`, which is refused otherwise. The run records how many windows were cut off, and where. Do not mask private speech from such a transcript.",
+          "title": "Accept Cut Off",
+          "type": "boolean"
+        },
+        "confidence": {
+          "default": true,
+          "description": "Give each word a confidence. False saves the time that takes and gives none.",
+          "title": "Confidence",
+          "type": "boolean"
+        },
+        "cut_repeats": {
+          "default": true,
+          "description": "Whether a text that reaches `max_new_tokens` by repeating one piece is cut to one copy of it, and what follows in the window of 30 s written anew. A text that ends by itself is never cut. False refuses such a recording, as any that reaches the limit, unless `accept_cut_off` is True. The run counts the copies removed, and where. After a cut the model can write parts of words that nobody said.",
+          "title": "Cut Repeats",
+          "type": "boolean"
+        },
+        "copies_to_cut": {
+          "default": 40,
+          "description": "How many copies of a piece on end start the cut of `cut_repeats`.",
+          "minimum": 2,
+          "title": "Copies To Cut",
+          "type": "integer"
+        },
+        "decode_again": {
+          "default": true,
+          "description": "Whether a window of 30 s is decoded again when its text seems too short: under 0.5 words per second of at least 5 s of speech, or an end before the speech ends. The first case draws words at random, from a fixed seed. False keeps the first text. The run counts the windows whose text is from a second decode.",
+          "title": "Decode Again",
+          "type": "boolean"
+        },
+        "min_language_probability": {
+          "default": 0.8,
+          "description": "Least probability at which the language detected in 30 s of a recording counts, when the call gives no `language`. A recording is `und` when none counts, or when they differ.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Language Probability",
+          "type": "number"
+        }
+      },
+      "title": "CrisperWhisperParams",
+      "type": "object"
+    },
+    "qwen-asr": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `qwen-asr`.",
+      "properties": {
+        "max_new_tokens": {
+          "default": 512,
+          "description": "The most tokens generated. A recording that needs more is refused.",
+          "minimum": 1,
+          "title": "Max New Tokens",
+          "type": "integer"
+        },
+        "cut_repeats": {
+          "default": false,
+          "description": "Whether text the model writes 20 times or more on end, a piece of up to 20 characters, is cut to one copy. False keeps every repeat, those a speaker said and those the model made up. With True, the run counts the copies removed, and where.",
+          "title": "Cut Repeats",
+          "type": "boolean"
+        }
+      },
+      "title": "QwenAsrParams",
+      "type": "object"
+    },
+    "canary-qwen": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `canary-qwen`.",
+      "properties": {
+        "max_new_tokens": {
+          "default": 512,
+          "description": "The most tokens generated. A recording that needs more is refused.",
+          "minimum": 1,
+          "title": "Max New Tokens",
+          "type": "integer"
+        }
+      },
+      "title": "CanaryQwenParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.speech_to_text outputs",
+    "type": "object",
+    "properties": {
+      "transcript": {
+        "title": "Transcript",
+        "$ref": "#/$defs/Transcript",
+        "description": "What was said: the text, divided into segments and, by default, words, each with its start and end time. `transformers` and `crisperwhisper` add a confidence to the words, the probability that the model gave the text. It is missing where a word cannot be matched to it; with `transformers` the result counts those. With `transformers`, a transcript of one segment also carries `no_speech_prob` and `token_entropy` on that segment. `no_speech_prob` is the model's probability that the segment holds no speech: the share of the no-speech token right after the start token, before the first word, the least over the pieces of a longer recording. `openai/whisper-large-v3-turbo` gave 0 for silence and for noise too, so with it the number says nothing; `openai/whisper-tiny` gave 0.94 for silence, 0.68 for noise, and 0.06 for speech. `token_entropy` is the mean, over the text tokens, without time or other control tokens, of all pieces, of each token's entropy in nats. Neither is given per word, nor on any segment of a transcript with several, nor by other backends: it is missing, not guessed. Empty text has no segment, so no `no_speech_prob`. Units: Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the start of the recording. Resolution: Word times on the model's timestamp grid (20 ms for Whisper models); the grid is recorded on the output."
+      }
+    },
+    "required": [
+      "transcript"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TranscriptNode": {
+        "additionalProperties": false,
+        "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence"
+          },
+          "no_speech_prob": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "No Speech Prob"
+          },
+          "token_entropy": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Token Entropy"
+          },
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/TranscriptNode"
+            },
+            "title": "Children",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptNode",
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "description": "A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.\n\nA transcript is a `Text`: its `content` is its segments' texts in canonical form, joined by `SEGMENT_SEPARATOR`.\n\nEvery span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that\nproduced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript\nwith no span may declare neither.\n\n`language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in\nmore than one or could not be told, and None when nobody said. One without a language is written as\n`transcript@3.0`, without the field. One with a node carrying `no_speech_prob` or `token_entropy` is written as\n`transcript@3.2`; a transcript with neither new score keeps its earlier format.",
+        "properties": {
+          "format": {
+            "default": "transcript@3.1",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "additionalProperties": false,
+              "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+              "properties": {
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                },
+                "span": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                      "properties": {
+                        "start_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "Start Ns",
+                          "type": "integer"
+                        },
+                        "end_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "End Ns",
+                          "type": "integer"
+                        },
+                        "clock_id": {
+                          "minLength": 1,
+                          "title": "Clock Id",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start_ns",
+                        "end_ns",
+                        "clock_id"
+                      ],
+                      "title": "Span",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "confidence": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Confidence"
+                },
+                "no_speech_prob": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "No Speech Prob"
+                },
+                "token_entropy": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Token Entropy"
+                },
+                "children": {
+                  "default": [],
+                  "items": {
+                    "$ref": "#/$defs/TranscriptNode"
+                  },
+                  "title": "Children",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "title": "TranscriptNode",
+              "type": "object"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "extent": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "time_step_ns": {
+            "anyOf": [
+              {
+                "ge": -9223372036854775808,
+                "gt": 0,
+                "le": 9223372036854775807,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Step Ns"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Language"
+          }
+        },
+        "required": [
+          "segments"
+        ],
+        "title": "Transcript",
+        "type": "object",
+        "x-senselab-format": "transcript@3.1"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "transformers",
+      "version": "14",
+      "stack": "transformers",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.speech_to_text/transformers: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "crisperwhisper",
+      "version": "7",
+      "stack": "crisperwhisper",
+      "devices": [
+        "cuda",
+        "mps",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (ISC) AND (LGPL-2.1-or-later) AND (LicenseRef-NVIDIA-Proprietary) AND (MIT) AND (MIT-0) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.speech_to_text/crisperwhisper: 45 packages",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    },
+    {
+      "name": "qwen-asr",
+      "version": "7",
+      "stack": "qwen-asr",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (GPL-3.0-only) AND (ISC) AND (LGPL-2.1-or-later) AND (MIT) AND (MIT-0) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND (Apache-2.0 OR MIT)) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.speech_to_text/qwen-asr: 95 packages",
+        "verified": {
+          "date": "2026-12-16",
+          "how": "manual"
+        }
+      },
+      "supports": {
+        "language": [
+          null,
+          "zh",
+          "en",
+          "ar",
+          "de",
+          "fr",
+          "es",
+          "pt",
+          "id",
+          "it",
+          "ko",
+          "ru",
+          "th",
+          "vi",
+          "ja",
+          "tr",
+          "hi",
+          "ms",
+          "nl",
+          "sv",
+          "da",
+          "fi",
+          "pl",
+          "cs",
+          "fa",
+          "el",
+          "ro",
+          "hu",
+          "mk"
+        ]
+      },
+      "companions": [
+        {
+          "role": "aligner",
+          "model": "Qwen/Qwen3-ForcedAligner-0.6B@c7cbfc2048c462b0d63a45797104fc9db3ad62b7",
+          "when": {
+            "timestamps": [
+              "word",
+              "segment"
+            ]
+          },
+          "license": {
+            "expression": "Apache-2.0",
+            "commercial_use": "yes",
+            "copyleft": "none",
+            "attribution": true,
+            "gated": false,
+            "source": "Qwen/Qwen3-ForcedAligner-0.6B README.md at c7cbfc2048c462b0d63a45797104fc9db3ad62b7 (license apache-2.0; the repository ships no license file)",
+            "verified": {
+              "date": "2026-12-16",
+              "how": "hf-card"
+            }
+          }
+        },
+        {
+          "role": "japanese_splitter",
+          "model": "package:nagisa==0.2.11/nagisa/data/nagisa_v001.model#sha256=9db9abc06a927c56e18af8d485e20a14908138752be459a83f0dc7ac85368c1b",
+          "when": {},
+          "license": {
+            "expression": "MIT",
+            "commercial_use": "yes",
+            "copyleft": "none",
+            "attribution": true,
+            "gated": false,
+            "source": "MIT for the package, LICENSE.txt of nagisa 0.2.11; the README of https://github.com/taishi-i/nagisa names no training data for the model",
+            "verified": {
+              "date": "2026-12-27",
+              "how": "manual"
+            }
+          }
+        }
+      ],
+      "offers": null
+    },
+    {
+      "name": "canary-qwen",
+      "version": "2",
+      "stack": "nemo",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (BSD-2-Clause) AND (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (GPL-2.0-or-later OR LicenseRef-Artistic-1.0) AND (ISC) AND (LGPL-2.1-or-later) AND (LicenseRef-public-domain) AND (MIT) AND (MIT-0) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.speech_to_text/canary-qwen: 166 packages",
+        "verified": {
+          "date": "2026-12-16",
+          "how": "manual"
+        }
+      },
+      "supports": {
+        "language": [
+          null,
+          "en"
+        ]
+      },
+      "companions": [
+        {
+          "role": "tokenizer",
+          "model": "Qwen/Qwen3-1.7B@70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+          "when": {},
+          "license": {
+            "expression": "Apache-2.0",
+            "commercial_use": "yes",
+            "copyleft": "none",
+            "attribution": true,
+            "gated": false,
+            "source": "Qwen/Qwen3-1.7B LICENSE at 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e (the Apache-2.0 text; README license apache-2.0)",
+            "verified": {
+              "date": "2026-12-15",
+              "how": "manual"
+            }
+          }
+        }
+      ],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "audio.SpeechToText",
+    "function": "audio.speech_to_text"
+  },
+  "stacks": [
+    "crisperwhisper",
+    "nemo",
+    "qwen-asr",
+    "transformers"
+  ],
+  "devices": [
+    "cpu",
+    "cuda",
+    "mps"
+  ],
+  "models": [
+    {
+      "id": "openai/whisper-large-v3-turbo",
+      "name": "WhisperLargeV3Turbo",
+      "gives": {
+        "audio.speech_to_text": "text in many languages, with times"
+      },
+      "revision": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+      "tasks": [
+        "audio.speech_to_text"
+      ],
+      "default_for": [
+        "audio.speech_to_text"
+      ],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "MIT",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "openai/whisper-large-v3-turbo README.md at 41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "nyralabs/CrisperWhisper2.0_turbo",
+      "name": "CrisperWhisper2Turbo",
+      "gives": {
+        "audio.speech_to_text": "verbatim text that keeps fillers and repetitions, with word times"
+      },
+      "revision": "de0369c8a68025b7f6e86387b6eb5a3b369787c8",
+      "tasks": [
+        "audio.speech_to_text"
+      ],
+      "default_for": [],
+      "backends": [
+        "crisperwhisper"
+      ],
+      "stacks": [
+        "crisperwhisper"
+      ],
+      "license": {
+        "expression": "LicenseRef-nyra-health-non-commercial-research",
+        "commercial_use": "no",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "nyralabs/CrisperWhisper2.0_turbo README.md at de0369c8a68025b7f6e86387b6eb5a3b369787c8 (license_name nyra-health-non-commercial-research)",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "nvidia/canary-qwen-2.5b",
+      "name": "CanaryQwen",
+      "gives": {
+        "audio.speech_to_text": "English text without word times, from at most 40 s"
+      },
+      "revision": "b1469e1bba1cfe140205529c79c434ca47180960",
+      "tasks": [
+        "audio.speech_to_text"
+      ],
+      "default_for": [],
+      "backends": [
+        "canary-qwen"
+      ],
+      "stacks": [
+        "nemo"
+      ],
+      "license": {
+        "expression": "CC-BY-4.0 AND Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "nvidia/canary-qwen-2.5b LICENSES at b1469e1bba1cfe140205529c79c434ca47180960 (the Canary-1B-Flash CC-BY-4.0 text and the Qwen3-1.7B Apache-2.0 notice; README license cc-by-4.0)",
+        "verified": {
+          "date": "2026-12-15",
+          "how": "manual"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "Qwen/Qwen3-ASR-1.7B",
+      "name": "Qwen3ASR",
+      "gives": {
+        "audio.speech_to_text": "text in many languages, with word times"
+      },
+      "revision": "7278e1e70fe206f11671096ffdd38061171dd6e5",
+      "tasks": [
+        "audio.speech_to_text"
+      ],
+      "default_for": [],
+      "backends": [
+        "qwen-asr"
+      ],
+      "stacks": [
+        "qwen-asr"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "Qwen/Qwen3-ASR-1.7B README.md at 7278e1e70fe206f11671096ffdd38061171dd6e5 (license apache-2.0; the repository ships no license file)",
+        "verified": {
+          "date": "2026-12-16",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    },
+    {
+      "id": "drivendata/pasketti-word",
+      "name": "PaskettiWord",
+      "gives": {
+        "audio.speech_to_text": "English text of children's speech, with word times"
+      },
+      "revision": "7756647568342982e5f9777f1c34fdcd5fa59866",
+      "tasks": [
+        "audio.speech_to_text"
+      ],
+      "default_for": [],
+      "backends": [
+        "qwen-asr"
+      ],
+      "stacks": [
+        "qwen-asr"
+      ],
+      "license": {
+        "expression": "LicenseRef-bigcode-openrail-m",
+        "commercial_use": "unknown",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "drivendata/pasketti-word README.md at 7756647568342982e5f9777f1c34fdcd5fa59866 (license bigcode-openrail-m; the repository ships no license file)",
+        "verified": {
+          "date": "2026-12-16",
+          "how": "hf-card"
+        }
+      },
+      "unclear": null
+    }
+  ],
+  "default_model": "openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+  "default_model_why": "A default model is chosen because most people can use it, not for best performance. Why this one: Its license is MIT, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU. No more accurate model is recorded here."
+}

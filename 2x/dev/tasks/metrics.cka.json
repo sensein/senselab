@@ -1,0 +1,246 @@
+{
+  "task": "metrics.cka",
+  "version": "1",
+  "kind": "transform",
+  "description": "Score two sets of embeddings of the same items: their centered kernel alignment, 0 to 1.",
+  "limits": [
+    "A high value means the items are alike or apart in the same pattern, not that the rows themselves are alike: with `standardize` off, a rotation of one set leaves the value unchanged, and the sets need not agree on any single item.",
+    "The RBF value depends on `rbf_width` and on the spread of the rows; report both. With `standardize` on, a rotation changes the value.",
+    "A pair with an absent or missing member is left out and counted, `pairs_left_out`, and a dimension constant over the items carries no value. A set with no varying dimension, and fewer than three pairs, are refused. The result counts only the pairs scored.",
+    "This is the plain, biased estimator, not the debiased one, so unrelated sets do not give 0: with 32 dimensions, two independent normal sets give about 0.77 at 10 items (5th to 95th percentile 0.69 to 0.84, over 2,000 draws) and about 0.14 at 200. Compare sets on the same number of items and dimensions.",
+    "The result's record, under `senselab:validation`, counts: `pairs_left_out`, pairs left out because a member is absent or missing."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'metrics.cka'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy-cka"
+      ],
+      "stacks": [
+        "metric"
+      ]
+    },
+    "example": {
+      "task": "metrics.cka",
+      "inputs": {
+        "first": "<object>",
+        "second": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.cka inputs",
+    "type": "object",
+    "properties": {
+      "first": {
+        "title": "list[Embedded]",
+        "description": "A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all of one space; the rows are read in order, an absent value being one row. Give a list of Embedding, EmbeddingRows or ReducedEmbeddings, at least one."
+      },
+      "second": {
+        "title": "list[Embedded]",
+        "description": "A list of embeddings of the same items, in the same order, with the same number of rows; a different space and number of dimensions than `first` are allowed. Give a list of Embedding, EmbeddingRows or ReducedEmbeddings, at least one."
+      }
+    },
+    "required": [
+      "first",
+      "second"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `metrics.cka`.",
+    "properties": {
+      "kernel": {
+        "default": "linear",
+        "description": "`linear`, a dot product between the rows, or `rbf`, a Gaussian kernel. With `standardize` off, a rotation of a set leaves either value unchanged.",
+        "enum": [
+          "linear",
+          "rbf"
+        ],
+        "examples": [
+          "linear",
+          "rbf"
+        ],
+        "title": "Kernel",
+        "type": "string"
+      },
+      "rbf_width": {
+        "default": 1.0,
+        "description": "The RBF kernel's width as a multiple of the median distance between the rows of a set: its squared width is `rbf_width` squared times their median squared distance. Ignored for `linear`.",
+        "exclusiveMinimum": 0,
+        "title": "Rbf Width",
+        "type": "number"
+      },
+      "standardize": {
+        "default": false,
+        "description": "Center each dimension and scale it to unit variance first. Turn it on to weight every dimension alike; a rotation of a set then changes the value.",
+        "title": "Standardize",
+        "type": "boolean"
+      }
+    },
+    "title": "CkaParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy-cka": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.cka outputs",
+    "type": "object",
+    "properties": {
+      "metric": {
+        "title": "Metric",
+        "$ref": "#/$defs/Metric",
+        "description": "Centered kernel alignment of the two sets: how alike their rows sit against each other, by a linear dot product or an RBF kernel whose squared width is `rbf_width` squared times the median squared distance between rows. Units: A fraction from 0 to 1; 1 is the same pattern of rows against each other. Resolution: One number per comparison."
+      }
+    },
+    "required": [
+      "metric"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Metric": {
+        "additionalProperties": false,
+        "description": "The value of metric `name`, in `unit`, computed over `items` items.\n\nA ratio metric carries the `numerator` and `denominator` of its `value`, so that the aggregate over several\nresults is the ratio of their sums; a metric that is not a ratio of sums carries neither. A zero denominator\n(with a zero numerator) is a result with nothing to score; `empty_value` is what the metric declares such a\nresult, and the value of an aggregate whose summed denominator is 0 (None: undefined).",
+        "properties": {
+          "format": {
+            "default": "metric@2.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "items": {
+            "minimum": 1,
+            "title": "Items",
+            "type": "integer"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Numerator"
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Denominator"
+          },
+          "empty_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Empty Value"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "unit",
+          "items"
+        ],
+        "title": "Metric",
+        "type": "object",
+        "x-senselab-format": "metric@2.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy-cka",
+      "version": "1",
+      "stack": "metric",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of metrics.cka/numpy-cka: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "metrics.Cka",
+    "function": "metrics.cka"
+  },
+  "stacks": [
+    "metric"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

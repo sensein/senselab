@@ -1,0 +1,563 @@
+{
+  "task": "metrics.tracking",
+  "version": "1",
+  "kind": "transform",
+  "description": "Score the tracks of a tool against labeled people: whether each keeps to one person, and a person to one track.\n\nBoth sides are rows with the four columns of a box, a row for each box and frame, whose label is the tile. A\nlabeled box has the number of its person in the column `person`. A box to score has that of its track in the\ncolumn `track`, as `video.track` gives it, and a missing (NaN) one where the tracker gave none. The numbers of two\ntiles have nothing to do with each other. Frames are paired, and `skipped` is read, as in `metrics.box_detection`.\n\nIn each frame each labeled box gets one box with a track at most, at `min_overlap` or more, so that they overlap\nthe most in all. From these pairs, in the order of time: a swap is a track on another person than the last it was\non. A break is a person on another track than their last, which was on nobody before. Two people who exchange their\ntracks are two swaps and no break. The switches of MOTChallenge are neither: they count each time a person's\ntrack is another than their last, new or not, and leave out a track that goes over to somebody who had none.\n\n`idf1` is that of MOTChallenge: each person has one track at most over the whole recording, so that the most boxes\nare right, which are those that overlap by `min_overlap` or more. It is twice those over the labeled boxes and the\nboxes with a track. When the tracker was given the labeled boxes themselves, set `min_overlap` near 1, or a track on\nsomebody close by counts as right.\n\nA labeled box with a value above 0 in a column `ignore` is not counted, nor are boxes with a track that are of\nnobody else and have at least `min_overlap` of their own area in it.\n\nEach measure pools over recordings as counts. The result's record, under `senselab:validation`, counts the labeled\nframes (`labeled_frames`), those the tracker did not see (`labeled_frames_not_looked_at`) with the labeled boxes in\nthem (`boxes_in_them`), its frames that have no label (`frames_without_a_label`), and its boxes that count nowhere\n(`boxes_ignored`).",
+  "limits": [
+    "A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say which of the two went wrong: read `swaps` and `breaks` beside it.",
+    "A break is counted once for each new track. Somebody who goes back and forth between two tracks shows only in `idf1`.",
+    "Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare trackers alone, give all of them the same boxes.",
+    "The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.",
+    "Only labeled frames that the tracker looked at count, unless you set `skipped=\"missed\"`. Label frames that the trackers look at. A comparison prints how many each looked at, for which it scores each recording a second time.",
+    "The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at; `frames_without_a_label`, frames of the tool that have no label, which are not scored; `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`, boxes of the tool that count neither as right nor as false."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'metrics.tracking'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['measure'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy-tracking"
+      ],
+      "stacks": [
+        "metric"
+      ]
+    },
+    "example": {
+      "task": "metrics.tracking",
+      "inputs": {
+        "reference": "<object>",
+        "hypothesis": "<object>"
+      },
+      "params": {
+        "measure": "idf1"
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.tracking inputs",
+    "type": "object",
+    "properties": {
+      "reference": {
+        "title": "Intervals",
+        "description": "The labeled boxes, with the number of each one's person in the column `person`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      },
+      "hypothesis": {
+        "title": "Intervals",
+        "description": "The boxes with their tracks, such as `boxes` of `video.track`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "hypothesis",
+      "reference"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `metrics.tracking`; `min_overlap` and `tolerance_s` have the packaged value when None.",
+    "properties": {
+      "measure": {
+        "contract_probe": "idf1",
+        "description": "What to score: `idf1`, the share of the boxes that are right when each person has the one track that suits all best; `swaps`, how often a track goes over to another person, over the labeled boxes; `breaks`, how often a person gets a track that nobody had before, over the same; `without_track`, the share of the labeled boxes that got no track; or `frames`, the share of the labeled frames that the tracker saw.",
+        "enum": [
+          "idf1",
+          "swaps",
+          "breaks",
+          "without_track",
+          "frames"
+        ],
+        "examples": [
+          "idf1",
+          "swaps"
+        ],
+        "title": "Measure",
+        "type": "string"
+      },
+      "reference_box": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "What the names of the box's columns in `reference` start with: `face_` for `face_x`, `face_y`, `face_width`, and `face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
+        "examples": [
+          "face_"
+        ],
+        "title": "Reference Box"
+      },
+      "hypothesis_box": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The same for the box in `hypothesis`. None: the only box they have.",
+        "examples": [
+          "face_"
+        ],
+        "title": "Hypothesis Box"
+      },
+      "overlap": {
+        "default": "union",
+        "description": "How much two boxes overlap: the area they share over the area they cover together (`union`), or over that of the `smaller` one, for tools that box more or less of a person than the labels do.",
+        "enum": [
+          "union",
+          "smaller"
+        ],
+        "title": "Overlap",
+        "type": "string"
+      },
+      "min_overlap": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The least overlap of a box with a labeled one for the two to be one. None: the packaged value.",
+        "examples": [
+          0.5
+        ],
+        "title": "Min Overlap"
+      },
+      "tolerance_s": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The most seconds between the start of a labeled frame and that of the tool's for them to be one. None: the packaged value.",
+        "examples": [
+          0.005
+        ],
+        "title": "Tolerance S"
+      },
+      "skipped": {
+        "default": "left_out",
+        "description": "What a labeled frame is that the tool did not look at, one where it has no row: `left_out` of the count, or what is labeled in it `missed`.",
+        "enum": [
+          "left_out",
+          "missed"
+        ],
+        "title": "Skipped",
+        "type": "string"
+      }
+    },
+    "required": [
+      "measure"
+    ],
+    "title": "TrackingParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy-tracking": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.tracking outputs",
+    "type": "object",
+    "properties": {
+      "metric": {
+        "title": "Metric",
+        "$ref": "#/$defs/Metric",
+        "description": "How well each track keeps to one person, and each person to one track. Units: A fraction; for `swaps` and `breaks`, how many for each labeled box. Resolution: One number per comparison."
+      }
+    },
+    "required": [
+      "metric"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Metric": {
+        "additionalProperties": false,
+        "description": "The value of metric `name`, in `unit`, computed over `items` items.\n\nA ratio metric carries the `numerator` and `denominator` of its `value`, so that the aggregate over several\nresults is the ratio of their sums; a metric that is not a ratio of sums carries neither. A zero denominator\n(with a zero numerator) is a result with nothing to score; `empty_value` is what the metric declares such a\nresult, and the value of an aggregate whose summed denominator is 0 (None: undefined).",
+        "properties": {
+          "format": {
+            "default": "metric@2.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "items": {
+            "minimum": 1,
+            "title": "Items",
+            "type": "integer"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Numerator"
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Denominator"
+          },
+          "empty_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Empty Value"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "unit",
+          "items"
+        ],
+        "title": "Metric",
+        "type": "object",
+        "x-senselab-format": "metric@2.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "reference",
+        "hypothesis"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy-tracking",
+      "version": "1",
+      "stack": "metric",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of metrics.tracking/numpy-tracking: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "metrics.Tracking",
+    "function": "metrics.tracking"
+  },
+  "stacks": [
+    "metric"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

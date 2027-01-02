@@ -1,0 +1,584 @@
+{
+  "task": "metrics.expected_words",
+  "version": "1",
+  "kind": "transform",
+  "description": "Compare a `said` transcript with an `expected` text, word by word.\n\n`words` has a row for each expected word: said `as_expected`, `replaced` by another, or `left_out`. A said word that\nstands for none has a row too, `added`. The rows are those with the fewest edits, that is words replaced, left out,\nor added, and of these those with the most words `as_expected`. `span` is the time of the said word, None where the\ntranscript gives none.\n\nOnly the words are compared: their times decide nothing, and are passed on.\n\nWords are compared without case and punctuation. Fillers, repeated words and what stands in brackets count. In\nscripts written without spaces, such as Chinese, Japanese and Thai, each letter is a word. When a word of the\ntranscript is several here, such as `ice-cream`, each has the time of the whole.\n\nWith no word said every expected word is `left_out`, and with an empty expected text every said word is `added`.\n\nWhere several alignments are equally good, the one shown is found from the end of both texts: at each step a said\nword is `added` if it can be, else an expected word is `left_out` if it can be, else the two stand together.",
+  "limits": [
+    "The table compares the transcript, not the speech: a mistake of the recognizer looks like one of the reader, and a recognizer that tidies speech hides repetitions.",
+    "The words of all speakers count, an examiner's too, so give the transcript of one speaker.",
+    "Only the words are compared. Their times decide nothing, so a pause does not change which word counts.",
+    "The words are matched with the fewest edits (words replaced, left out, or added), and of these matches with the most words as expected. If the whole text was said in order, every word is `as_expected`, each the first time it can be, and all else is `added`: of `I went, I went home` for `I went home` the first `I went` counts. Of one word said several times in a row the first counts. Of two words that changed places the one said first is `as_expected`, and the other is both `left_out` and `added`.",
+    "A text read twice therefore shows the first reading, and the second as `added`. If the second reading has no mistake, a word that was wrong in the first is taken from the next place it is said, and the words after it from there on; the wrong word is then `added`, not `replaced`. With mistakes in both, the words shown can come from either. To judge each reading, cut the recording between them.",
+    "Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the counts.",
+    "Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words like any other: most are `added`, but one said where an expected word is missing stands as its replacement. Of several words said at one place the first is shown as the replacement: of `the um dog sat` for `the cat sat`, `cat` is `replaced` by `um`, with its time, and `dog` is `added`.",
+    "A number written `20` and `twenty`, or two spellings of a word, are different words, and so are `cowshed` and `cow shed`, `dont` and `don't`, and `cafe` and `caf\u00e9`. Case and punctuation do not count.",
+    "Signs are ignored: `-5` and `5%` are the word `5`, so of `5 percent off`, said as `5% off`, `percent` is `left_out`.",
+    "In scripts written without spaces each letter is a word, with the time of the transcript's word it is part of. So are the parts of a compound such as `ice-cream`.",
+    "The rate from the counts can differ from that of `metrics.wer`, which always takes `cowshed` and `cow shed` as equal. By default it also rewrites English numbers and spellings and leaves out fillers; with `normalise=\"none\"` it counts a difference in case or punctuation as an error.",
+    "An hour of speech, 9,000 words, takes about 5 seconds and 0.1 GB of memory; both grow with the square of the length."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'metrics.expected_words'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "metrics.expected_words",
+      "inputs": {
+        "said": "<object>",
+        "expected": "<text>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.expected_words inputs",
+    "type": "object",
+    "properties": {
+      "said": {
+        "title": "Transcript",
+        "description": "The transcript of what was said. Give the Transcript object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Transcript"
+      },
+      "expected": {
+        "title": "Text",
+        "description": "The text that should have been said, such as a reading passage. Give the text itself as a string (not a path), or a PlainText.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "the text itself"
+          },
+          {
+            "$ref": "#/$defs/PlainText"
+          }
+        ]
+      }
+    },
+    "required": [
+      "expected",
+      "said"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TranscriptNode": {
+        "additionalProperties": false,
+        "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence"
+          },
+          "no_speech_prob": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "No Speech Prob"
+          },
+          "token_entropy": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Token Entropy"
+          },
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/TranscriptNode"
+            },
+            "title": "Children",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptNode",
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "description": "A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.\n\nA transcript is a `Text`: its `content` is its segments' texts in canonical form, joined by `SEGMENT_SEPARATOR`.\n\nEvery span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that\nproduced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript\nwith no span may declare neither.\n\n`language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in\nmore than one or could not be told, and None when nobody said. One without a language is written as\n`transcript@3.0`, without the field. One with a node carrying `no_speech_prob` or `token_entropy` is written as\n`transcript@3.2`; a transcript with neither new score keeps its earlier format.",
+        "properties": {
+          "format": {
+            "default": "transcript@3.1",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "additionalProperties": false,
+              "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+              "properties": {
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                },
+                "span": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                      "properties": {
+                        "start_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "Start Ns",
+                          "type": "integer"
+                        },
+                        "end_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "End Ns",
+                          "type": "integer"
+                        },
+                        "clock_id": {
+                          "minLength": 1,
+                          "title": "Clock Id",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start_ns",
+                        "end_ns",
+                        "clock_id"
+                      ],
+                      "title": "Span",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "confidence": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Confidence"
+                },
+                "no_speech_prob": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "No Speech Prob"
+                },
+                "token_entropy": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Token Entropy"
+                },
+                "children": {
+                  "default": [],
+                  "items": {
+                    "$ref": "#/$defs/TranscriptNode"
+                  },
+                  "title": "Children",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "title": "TranscriptNode",
+              "type": "object"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "extent": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "time_step_ns": {
+            "anyOf": [
+              {
+                "ge": -9223372036854775808,
+                "gt": 0,
+                "le": 9223372036854775807,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Step Ns"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Language"
+          }
+        },
+        "required": [
+          "segments"
+        ],
+        "title": "Transcript",
+        "type": "object",
+        "x-senselab-format": "transcript@3.1"
+      },
+      "PlainText": {
+        "additionalProperties": false,
+        "description": "Text held in canonical form (`canonical_text`), identified by its content.\n\n`identity` is `\"content:\" + value_digest(IDENTITY_TYPE, {\"content\": content})`, derived by validation:\nomitted, it is filled in; supplied, it must equal the derived one.",
+        "properties": {
+          "format": {
+            "default": "text@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "identity"
+        ],
+        "title": "PlainText",
+        "type": "object",
+        "x-senselab-format": "text@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Base for a task's params.",
+    "properties": {},
+    "title": "TaskParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.expected_words outputs",
+    "type": "object",
+    "properties": {
+      "words": {
+        "title": "WordComparison",
+        "$ref": "#/$defs/WordComparison",
+        "description": "What was said of each expected word (`status`): it was said `as_expected`, `replaced` by another word, or `left_out`. A said word that stands for no expected one is `added`. `expected` and `said` are the two words, and `span` is when the word was said. Units: Words as written. `span` has `start_ns` and `end_ns` in integer nanoseconds, on the clock of the transcript, and is None for a word left out and for one without a time in the transcript. Resolution: One row per expected word and one per added word, in the order of the texts."
+      }
+    },
+    "required": [
+      "words"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "WordComparison": {
+        "additionalProperties": false,
+        "description": "What was said of each word of an expected text, and when.\n\nOne row per expected word, and one per said word that stands for none; both texts are in their order. `status` is\n`as_expected` or `replaced` where a said word stands for the expected one, `left_out` where none does, and `added`\nfor a said word that stands for none. `expected` and `said` are the words as written: `expected` is None on an\n`added` row, and `said` on a `left_out` one. `span` is the time of the said word, None where there is none.",
+        "properties": {
+          "format": {
+            "default": "word-comparison@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "status": {
+            "items": {
+              "enum": [
+                "as_expected",
+                "replaced",
+                "left_out",
+                "added"
+              ],
+              "type": "string"
+            },
+            "title": "Status",
+            "type": "array"
+          },
+          "expected": {
+            "items": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Expected",
+            "type": "array"
+          },
+          "said": {
+            "items": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Said",
+            "type": "array"
+          },
+          "span": {
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                  "properties": {
+                    "start_ns": {
+                      "ge": -9223372036854775808,
+                      "le": 9223372036854775807,
+                      "title": "Start Ns",
+                      "type": "integer"
+                    },
+                    "end_ns": {
+                      "ge": -9223372036854775808,
+                      "le": 9223372036854775807,
+                      "title": "End Ns",
+                      "type": "integer"
+                    },
+                    "clock_id": {
+                      "minLength": 1,
+                      "title": "Clock Id",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start_ns",
+                    "end_ns",
+                    "clock_id"
+                  ],
+                  "title": "Span",
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Span",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "expected",
+          "said",
+          "span"
+        ],
+        "title": "WordComparison",
+        "type": "object",
+        "x-senselab-format": "word-comparison@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of metrics.expected_words/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "metrics.ExpectedWords",
+    "function": "metrics.expected_words"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

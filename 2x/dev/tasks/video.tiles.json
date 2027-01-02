@@ -1,0 +1,1265 @@
+{
+  "task": "video.tiles",
+  "version": "1",
+  "kind": "transform",
+  "description": "Find the fixed participant tiles of a video call recorded in gallery view, and when the layout differs.\n\n`tiles` has one row per tile, labeled `T0`, `T1` and so on in reading order, over the whole video. Its columns are\nthe tile's box in the video's pixels, inside its border (`x`, `y`, `width`, `height`), the box of the name label\nwithin the tile (`label_x`, `label_y`, `label_width`, `label_height`), a `confidence`, and which rule found the\ntile, one of them 1: `gutter` (dark lines or an image seam), `aspect_split` (faces in every cell of an equal grid),\n`face_split` (groups of faces apart from each other) or `whole_frame` (no tile was found; confidence 0 and no\nlabel).\n\nA rotation that the file states, as many phone videos do, is applied: frames are upright, and boxes are in the\npixels of the upright frame. A file that states a mirroring, an angle that is no multiple of 90 degrees or a\nrotation that changes is refused.\n\n`layout` has one row per run of sampled frames with one arrangement: `reference` (the tiles), `subset` (some of\nthem) or `different`, with the `n_tiles` seen and the `samples` in the run. A change is timed to the sample that\nfirst shows it.\n\nEach tile is one camera's picture, from its own place and with its own lens. Do not compare positions or sizes\nbetween tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but\neach picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.",
+  "limits": [
+    "For calls recorded in gallery view with fixed tiles: a row of `layout` that is not `reference` marks where the tiles do not hold.",
+    "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.",
+    "When no tile is found, the whole frame is one tile with confidence 0. Look at the tiles before you use them.",
+    "The settings come from senselab 1.x and are not fitted."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.tiles'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "opencv"
+      ],
+      "stacks": [
+        "opencv"
+      ]
+    },
+    "example": {
+      "task": "video.tiles",
+      "inputs": {
+        "video": "<path>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.tiles inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "The recording of a video call in gallery view. Give a path to a local file, read when the call runs, or the Video object.",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@7`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Base for a task's params.",
+    "properties": {},
+    "title": "TaskParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "opencv": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "SplitSettings": {
+          "additionalProperties": false,
+          "description": "How a rectangle that holds several tiles is split: at seams, then by the faces in it.",
+          "properties": {
+            "sample_frames": {
+              "default": 12,
+              "description": "How many of the sampled frames are read in detail to split a rectangle.",
+              "minimum": 1,
+              "title": "Sample Frames",
+              "type": "integer"
+            },
+            "width": {
+              "default": 1920,
+              "description": "The width in pixels those frames are scaled down to.",
+              "minimum": 2,
+              "title": "Width",
+              "type": "integer"
+            },
+            "aspects": {
+              "default": [
+                1.7778,
+                1.3333
+              ],
+              "description": "The width over height a tile can have; grids with such cells are tried.",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 1,
+              "title": "Aspects",
+              "type": "array"
+            },
+            "aspect_tolerance": {
+              "default": 0.05,
+              "description": "The largest relative error of a cell's aspect.",
+              "minimum": 0,
+              "title": "Aspect Tolerance",
+              "type": "number"
+            },
+            "max_grid": {
+              "default": 4,
+              "description": "The most columns or rows of a grid.",
+              "minimum": 1,
+              "title": "Max Grid",
+              "type": "integer"
+            },
+            "seam_search_fraction": {
+              "default": 0.04,
+              "description": "How far from a grid's line a seam is looked for, as a share of the rectangle's side.",
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Seam Search Fraction",
+              "type": "number"
+            },
+            "seam_min_z": {
+              "default": 8.0,
+              "description": "The least score of a seam, in robust standard deviations above the rectangle's other lines.",
+              "exclusiveMinimum": 0,
+              "title": "Seam Min Z",
+              "type": "number"
+            },
+            "seam_dominance": {
+              "default": 3.0,
+              "description": "The least multiple a seam's score must be of the other lines' at `seam_percentile`.",
+              "exclusiveMinimum": 0,
+              "title": "Seam Dominance",
+              "type": "number"
+            },
+            "seam_percentile": {
+              "default": 99.0,
+              "description": "The percentile of the other lines' scores that a seam is compared with.",
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Seam Percentile",
+              "type": "number"
+            },
+            "seam_max_gutter_px": {
+              "default": 8,
+              "description": "The most dark pixels trimmed on each side of a seam.",
+              "minimum": 0,
+              "title": "Seam Max Gutter Px",
+              "type": "integer"
+            },
+            "seam_lags": {
+              "default": [
+                1,
+                3
+              ],
+              "description": "Over how many pixels on each side of a line the brightness is compared, one score each.",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 1,
+              "title": "Seam Lags",
+              "type": "array"
+            },
+            "seam_band_inset": {
+              "default": 0.05,
+              "description": "The share of a cell left out at each end when a seam is looked for.",
+              "exclusiveMaximum": 0.5,
+              "minimum": 0,
+              "title": "Seam Band Inset",
+              "type": "number"
+            },
+            "face_width": {
+              "default": 960,
+              "description": "The width in pixels a rectangle is scaled down to for the face detector.",
+              "minimum": 2,
+              "title": "Face Width",
+              "type": "integer"
+            },
+            "face_scale_step": {
+              "default": 1.1,
+              "description": "The step between the face sizes the detector looks for.",
+              "exclusiveMinimum": 1,
+              "title": "Face Scale Step",
+              "type": "number"
+            },
+            "face_neighbors": {
+              "default": 5,
+              "description": "How many overlapping finds the detector needs for a face.",
+              "minimum": 0,
+              "title": "Face Neighbors",
+              "type": "integer"
+            },
+            "face_min_fraction": {
+              "default": 0.5,
+              "description": "The share of the frames in which a cell, or a group, must show a face.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Face Min Fraction",
+              "type": "number"
+            },
+            "face_max_straddle": {
+              "default": 0.2,
+              "description": "The largest share of the faces that may lie across a line of the split.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Face Max Straddle",
+              "type": "number"
+            },
+            "face_gap_widths": {
+              "default": 1.0,
+              "description": "The gap that parts two groups of faces, in widths of a median face.",
+              "exclusiveMinimum": 0,
+              "title": "Face Gap Widths",
+              "type": "number"
+            },
+            "face_cell_aspects": {
+              "default": [
+                1.25,
+                2.0
+              ],
+              "description": "The least and the largest width over height of a tile cut between groups of faces.",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "title": "Face Cell Aspects",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sample_frames",
+            "width",
+            "aspects",
+            "aspect_tolerance",
+            "max_grid",
+            "seam_search_fraction",
+            "seam_min_z",
+            "seam_dominance",
+            "seam_percentile",
+            "seam_max_gutter_px",
+            "seam_lags",
+            "seam_band_inset",
+            "face_width",
+            "face_scale_step",
+            "face_neighbors",
+            "face_min_fraction",
+            "face_max_straddle",
+            "face_gap_widths",
+            "face_cell_aspects"
+          ],
+          "title": "SplitSettings",
+          "type": "object"
+        },
+        "TilesSettings": {
+          "additionalProperties": false,
+          "description": "What shapes the tiles: the frames sampled, the canvas, the tile, its label and border, and the `split`.",
+          "properties": {
+            "sample_frames": {
+              "default": 48,
+              "description": "How many frames, spread over the video, are looked at.",
+              "minimum": 1,
+              "title": "Sample Frames",
+              "type": "integer"
+            },
+            "sample_margin": {
+              "default": 0.01,
+              "description": "The share of the video's length left out at each end.",
+              "exclusiveMaximum": 0.5,
+              "minimum": 0,
+              "title": "Sample Margin",
+              "type": "number"
+            },
+            "analysis_width": {
+              "default": 960,
+              "description": "The width in pixels the frames are scaled down to before gutters are looked for.",
+              "minimum": 2,
+              "title": "Analysis Width",
+              "type": "integer"
+            },
+            "dark_level": {
+              "default": 0.16,
+              "description": "A pixel darker than this, 0 to 1, is canvas.",
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Dark Level",
+              "type": "number"
+            },
+            "gutter_fraction": {
+              "default": 0.97,
+              "description": "A row or column with at least this share of canvas is a gutter between tiles.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Gutter Fraction",
+              "type": "number"
+            },
+            "min_tile_fraction": {
+              "default": 0.12,
+              "description": "The smallest side of a tile, as a share of the frame's.",
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Min Tile Fraction",
+              "type": "number"
+            },
+            "match_iou": {
+              "default": 0.9,
+              "description": "Two rectangles with at least this intersection over union are one tile.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Match Iou",
+              "type": "number"
+            },
+            "signature_fraction": {
+              "default": 0.02,
+              "description": "Frames are grouped into layouts on a grid of this share of the frame.",
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Signature Fraction",
+              "type": "number"
+            },
+            "refine_iou": {
+              "default": 0.5,
+              "description": "A rectangle measured over all frames of a layout replaces the first one it overlaps at least this much.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Refine Iou",
+              "type": "number"
+            },
+            "equalize_tolerance": {
+              "default": 0.1,
+              "description": "Tiles at most this much smaller than the largest, as a share, are grown to its size.",
+              "exclusiveMaximum": 1,
+              "minimum": 0,
+              "title": "Equalize Tolerance",
+              "type": "number"
+            },
+            "label_width_fraction": {
+              "default": 0.3,
+              "description": "The width of the name label at a tile's lower left, as a share of the tile's.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Label Width Fraction",
+              "type": "number"
+            },
+            "label_height_fraction": {
+              "default": 0.08,
+              "description": "The height of the name label, as a share of the tile's.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Label Height Fraction",
+              "type": "number"
+            },
+            "border_inset_fraction": {
+              "default": 0.012,
+              "description": "What is cut off on each side to clear a tile's border, as a share of its shorter side.",
+              "exclusiveMaximum": 0.5,
+              "minimum": 0,
+              "title": "Border Inset Fraction",
+              "type": "number"
+            },
+            "split": {
+              "$ref": "#/$defs/SplitSettings",
+              "default": {
+                "sample_frames": 12,
+                "width": 1920,
+                "aspects": [
+                  1.7778,
+                  1.3333
+                ],
+                "aspect_tolerance": 0.05,
+                "max_grid": 4,
+                "seam_search_fraction": 0.04,
+                "seam_min_z": 8.0,
+                "seam_dominance": 3.0,
+                "seam_percentile": 99.0,
+                "seam_max_gutter_px": 8,
+                "seam_lags": [
+                  1,
+                  3
+                ],
+                "seam_band_inset": 0.05,
+                "face_width": 960,
+                "face_scale_step": 1.1,
+                "face_neighbors": 5,
+                "face_min_fraction": 0.5,
+                "face_max_straddle": 0.2,
+                "face_gap_widths": 1.0,
+                "face_cell_aspects": [
+                  1.25,
+                  2.0
+                ]
+              },
+              "description": "How a rectangle that holds several tiles with no gutter between them is split."
+            }
+          },
+          "required": [
+            "sample_frames",
+            "sample_margin",
+            "analysis_width",
+            "dark_level",
+            "gutter_fraction",
+            "min_tile_fraction",
+            "match_iou",
+            "signature_fraction",
+            "refine_iou",
+            "equalize_tolerance",
+            "label_width_fraction",
+            "label_height_fraction",
+            "border_inset_fraction",
+            "split"
+          ],
+          "title": "TilesSettings",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `opencv`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "additionalProperties": false,
+          "description": "What shapes the tiles: the frames sampled, the canvas, the tile, its label and border, and the `split`.",
+          "properties": {
+            "sample_frames": {
+              "default": 48,
+              "description": "How many frames, spread over the video, are looked at.",
+              "minimum": 1,
+              "title": "Sample Frames",
+              "type": "integer"
+            },
+            "sample_margin": {
+              "default": 0.01,
+              "description": "The share of the video's length left out at each end.",
+              "exclusiveMaximum": 0.5,
+              "minimum": 0,
+              "title": "Sample Margin",
+              "type": "number"
+            },
+            "analysis_width": {
+              "default": 960,
+              "description": "The width in pixels the frames are scaled down to before gutters are looked for.",
+              "minimum": 2,
+              "title": "Analysis Width",
+              "type": "integer"
+            },
+            "dark_level": {
+              "default": 0.16,
+              "description": "A pixel darker than this, 0 to 1, is canvas.",
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Dark Level",
+              "type": "number"
+            },
+            "gutter_fraction": {
+              "default": 0.97,
+              "description": "A row or column with at least this share of canvas is a gutter between tiles.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Gutter Fraction",
+              "type": "number"
+            },
+            "min_tile_fraction": {
+              "default": 0.12,
+              "description": "The smallest side of a tile, as a share of the frame's.",
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Min Tile Fraction",
+              "type": "number"
+            },
+            "match_iou": {
+              "default": 0.9,
+              "description": "Two rectangles with at least this intersection over union are one tile.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Match Iou",
+              "type": "number"
+            },
+            "signature_fraction": {
+              "default": 0.02,
+              "description": "Frames are grouped into layouts on a grid of this share of the frame.",
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Signature Fraction",
+              "type": "number"
+            },
+            "refine_iou": {
+              "default": 0.5,
+              "description": "A rectangle measured over all frames of a layout replaces the first one it overlaps at least this much.",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Refine Iou",
+              "type": "number"
+            },
+            "equalize_tolerance": {
+              "default": 0.1,
+              "description": "Tiles at most this much smaller than the largest, as a share, are grown to its size.",
+              "exclusiveMaximum": 1,
+              "minimum": 0,
+              "title": "Equalize Tolerance",
+              "type": "number"
+            },
+            "label_width_fraction": {
+              "default": 0.3,
+              "description": "The width of the name label at a tile's lower left, as a share of the tile's.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Label Width Fraction",
+              "type": "number"
+            },
+            "label_height_fraction": {
+              "default": 0.08,
+              "description": "The height of the name label, as a share of the tile's.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Label Height Fraction",
+              "type": "number"
+            },
+            "border_inset_fraction": {
+              "default": 0.012,
+              "description": "What is cut off on each side to clear a tile's border, as a share of its shorter side.",
+              "exclusiveMaximum": 0.5,
+              "minimum": 0,
+              "title": "Border Inset Fraction",
+              "type": "number"
+            },
+            "split": {
+              "additionalProperties": false,
+              "description": "How a rectangle that holds several tiles with no gutter between them is split.",
+              "properties": {
+                "sample_frames": {
+                  "default": 12,
+                  "description": "How many of the sampled frames are read in detail to split a rectangle.",
+                  "minimum": 1,
+                  "title": "Sample Frames",
+                  "type": "integer"
+                },
+                "width": {
+                  "default": 1920,
+                  "description": "The width in pixels those frames are scaled down to.",
+                  "minimum": 2,
+                  "title": "Width",
+                  "type": "integer"
+                },
+                "aspects": {
+                  "default": [
+                    1.7778,
+                    1.3333
+                  ],
+                  "description": "The width over height a tile can have; grids with such cells are tried.",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1,
+                  "title": "Aspects",
+                  "type": "array"
+                },
+                "aspect_tolerance": {
+                  "default": 0.05,
+                  "description": "The largest relative error of a cell's aspect.",
+                  "minimum": 0,
+                  "title": "Aspect Tolerance",
+                  "type": "number"
+                },
+                "max_grid": {
+                  "default": 4,
+                  "description": "The most columns or rows of a grid.",
+                  "minimum": 1,
+                  "title": "Max Grid",
+                  "type": "integer"
+                },
+                "seam_search_fraction": {
+                  "default": 0.04,
+                  "description": "How far from a grid's line a seam is looked for, as a share of the rectangle's side.",
+                  "exclusiveMaximum": 1,
+                  "exclusiveMinimum": 0,
+                  "title": "Seam Search Fraction",
+                  "type": "number"
+                },
+                "seam_min_z": {
+                  "default": 8.0,
+                  "description": "The least score of a seam, in robust standard deviations above the rectangle's other lines.",
+                  "exclusiveMinimum": 0,
+                  "title": "Seam Min Z",
+                  "type": "number"
+                },
+                "seam_dominance": {
+                  "default": 3.0,
+                  "description": "The least multiple a seam's score must be of the other lines' at `seam_percentile`.",
+                  "exclusiveMinimum": 0,
+                  "title": "Seam Dominance",
+                  "type": "number"
+                },
+                "seam_percentile": {
+                  "default": 99.0,
+                  "description": "The percentile of the other lines' scores that a seam is compared with.",
+                  "maximum": 100,
+                  "minimum": 0,
+                  "title": "Seam Percentile",
+                  "type": "number"
+                },
+                "seam_max_gutter_px": {
+                  "default": 8,
+                  "description": "The most dark pixels trimmed on each side of a seam.",
+                  "minimum": 0,
+                  "title": "Seam Max Gutter Px",
+                  "type": "integer"
+                },
+                "seam_lags": {
+                  "default": [
+                    1,
+                    3
+                  ],
+                  "description": "Over how many pixels on each side of a line the brightness is compared, one score each.",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "minItems": 1,
+                  "title": "Seam Lags",
+                  "type": "array"
+                },
+                "seam_band_inset": {
+                  "default": 0.05,
+                  "description": "The share of a cell left out at each end when a seam is looked for.",
+                  "exclusiveMaximum": 0.5,
+                  "minimum": 0,
+                  "title": "Seam Band Inset",
+                  "type": "number"
+                },
+                "face_width": {
+                  "default": 960,
+                  "description": "The width in pixels a rectangle is scaled down to for the face detector.",
+                  "minimum": 2,
+                  "title": "Face Width",
+                  "type": "integer"
+                },
+                "face_scale_step": {
+                  "default": 1.1,
+                  "description": "The step between the face sizes the detector looks for.",
+                  "exclusiveMinimum": 1,
+                  "title": "Face Scale Step",
+                  "type": "number"
+                },
+                "face_neighbors": {
+                  "default": 5,
+                  "description": "How many overlapping finds the detector needs for a face.",
+                  "minimum": 0,
+                  "title": "Face Neighbors",
+                  "type": "integer"
+                },
+                "face_min_fraction": {
+                  "default": 0.5,
+                  "description": "The share of the frames in which a cell, or a group, must show a face.",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "title": "Face Min Fraction",
+                  "type": "number"
+                },
+                "face_max_straddle": {
+                  "default": 0.2,
+                  "description": "The largest share of the faces that may lie across a line of the split.",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "title": "Face Max Straddle",
+                  "type": "number"
+                },
+                "face_gap_widths": {
+                  "default": 1.0,
+                  "description": "The gap that parts two groups of faces, in widths of a median face.",
+                  "exclusiveMinimum": 0,
+                  "title": "Face Gap Widths",
+                  "type": "number"
+                },
+                "face_cell_aspects": {
+                  "default": [
+                    1.25,
+                    2.0
+                  ],
+                  "description": "The least and the largest width over height of a tile cut between groups of faces.",
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "title": "Face Cell Aspects",
+                  "type": "array"
+                }
+              },
+              "title": "SplitSettings",
+              "type": "object",
+              "default": {
+                "sample_frames": 12,
+                "width": 1920,
+                "aspects": [
+                  1.7778,
+                  1.3333
+                ],
+                "aspect_tolerance": 0.05,
+                "max_grid": 4,
+                "seam_search_fraction": 0.04,
+                "seam_min_z": 8.0,
+                "seam_dominance": 3.0,
+                "seam_percentile": 99.0,
+                "seam_max_gutter_px": 8,
+                "seam_lags": [
+                  1,
+                  3
+                ],
+                "seam_band_inset": 0.05,
+                "face_width": 960,
+                "face_scale_step": 1.1,
+                "face_neighbors": 5,
+                "face_min_fraction": 0.5,
+                "face_max_straddle": 0.2,
+                "face_gap_widths": 1.0,
+                "face_cell_aspects": [
+                  1.25,
+                  2.0
+                ]
+              }
+            }
+          },
+          "title": "TilesSettings",
+          "type": "object",
+          "default": {
+            "sample_frames": 48,
+            "sample_margin": 0.01,
+            "analysis_width": 960,
+            "dark_level": 0.16,
+            "gutter_fraction": 0.97,
+            "min_tile_fraction": 0.12,
+            "match_iou": 0.9,
+            "signature_fraction": 0.02,
+            "refine_iou": 0.5,
+            "equalize_tolerance": 0.1,
+            "label_width_fraction": 0.3,
+            "label_height_fraction": 0.08,
+            "border_inset_fraction": 0.012,
+            "split": {
+              "sample_frames": 12,
+              "width": 1920,
+              "aspects": [
+                1.7778,
+                1.3333
+              ],
+              "aspect_tolerance": 0.05,
+              "max_grid": 4,
+              "seam_search_fraction": 0.04,
+              "seam_min_z": 8.0,
+              "seam_dominance": 3.0,
+              "seam_percentile": 99.0,
+              "seam_max_gutter_px": 8,
+              "seam_lags": [
+                1,
+                3
+              ],
+              "seam_band_inset": 0.05,
+              "face_width": 960,
+              "face_scale_step": 1.1,
+              "face_neighbors": 5,
+              "face_min_fraction": 0.5,
+              "face_max_straddle": 0.2,
+              "face_gap_widths": 1.0,
+              "face_cell_aspects": [
+                1.25,
+                2.0
+              ]
+            }
+          }
+        }
+      },
+      "title": "OpencvParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.tiles outputs",
+    "type": "object",
+    "properties": {
+      "tiles": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Where each participant's tile is in a recorded video call, where its name label is, and which rule found it. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; boxes in pixels of the upright frame; a confidence from 0 to 1. Resolution: One row per tile, over the whole video."
+      },
+      "layout": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "When the call shows these tiles (`reference`), some of them (`subset`) or another layout (`different`). Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; counts. Resolution: One row per run of sampled frames; a change is timed to the sample that first shows it."
+      }
+    },
+    "required": [
+      "layout",
+      "tiles"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "opencv",
+      "version": "1",
+      "stack": "opencv",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (BSD-2-Clause) AND (BSD-2-Clause-Patent) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause-Clear) AND (FTL OR GPL-2.0-or-later) AND (GPL-2.0-only) AND (GPL-2.0-or-later) AND (GPL-3.0-or-later WITH GCC-exception-3.1) AND (LGPL-2.1-or-later) AND (LGPL-3.0-or-later) AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND (MIT) AND (Zlib) AND (libpng-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.tiles/opencv: 53 packages",
+        "verified": {
+          "date": "2026-12-26",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [
+        {
+          "role": "faces",
+          "model": "package:opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalface_default.xml#sha256=0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0",
+          "when": {},
+          "license": {
+            "expression": "LicenseRef-Intel-OpenCV",
+            "commercial_use": "yes",
+            "copyleft": "none",
+            "attribution": true,
+            "gated": false,
+            "source": "the head of the file itself, \"Intel License Agreement For Open Source Computer Vision Library\", Copyright (C) 2000, Intel Corporation; it names Rainer Lienhart as the author and no training data",
+            "verified": {
+              "date": "2026-12-27",
+              "how": "manual"
+            }
+          }
+        }
+      ],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.Tiles",
+    "function": "video.tiles"
+  },
+  "stacks": [
+    "opencv"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

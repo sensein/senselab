@@ -1,0 +1,970 @@
+{
+  "task": "audio.word_consensus",
+  "version": "1",
+  "kind": "transform",
+  "description": "Make one transcript of several recognizers' `transcripts` of one recording, and say how far they agree.\n\nThe transcripts are aligned as sequences of words, and times only decide between alignments that are equally good.\n`transcript` has every word that any recognizer read, in one segment. Where they read different words at one place\nit has the one that most read, written as most wrote it, and of equally many that of the transcript listed first.\n`agreement` has a row for each word of `transcript`: which share of the recognizers read it, how many timed it and\nhow far these times lie apart. It also has what each recognizer read there, and when. No word is left out for a low\nagreement: choose the words, or a recognizer whose times to use, from `agreement`.\n\nA word starts at the median of the recognizers' starts and ends at the median of their ends. Where these run against\nthe order of the words, neighbors share one median, and `moved_s` of `agreement` says how far each was moved. A word\nnobody timed has no time.\n\nWords are compared without case and punctuation. Fillers, repeated words and what stands in brackets count. In\nscripts written without spaces, such as Chinese, Japanese and Thai, each letter is a word. When a recognizer's word\nis several here, such as `ice-cream`, each has the time of the whole.\n\nA transcript without words counts as a recognizer that heard nothing. An `Absent` one is named in `absent_source`\nand does not count; with every one absent, or one whose cause is the environment's, both outputs are that absence.\n\n`language` is the one the transcripts name, and `und` when they name several. Time grows with the product of the\nlengths of the transcripts, and memory with a quarter of a byte for each such product.",
+  "limits": [
+    "Agreement is not accuracy: recognizers trained on similar data make the same mistakes.",
+    "A word that one recognizer made up is in `transcript` too, with a low `agreement`; no word is left out for you, but one that is only a symbol, such as `&` or `\u266a`, leaves no reading.",
+    "All transcripts must be of one recording, as made by `audio.speech_to_text` from the same file. Recognizers that tidy speech lower the agreement on fillers and repetitions that were said.",
+    "Where people speak at once and the recognizers write one after the other, the times run against the order of the words. They are then put in order, which can move a word by many seconds though all agree on it: `moved_s` says how far. The recognizers' own times are in `span`.",
+    "What a recognizer writes in brackets, such as `[laughter]` or `<unk>`, is a word like any other, since a name can stand there too.",
+    "A number written `20` and `twenty`, or two spellings of a word, are different words.",
+    "In scripts written without spaces each letter is a word, with the time of the recognizer's word it is part of. So are the parts of a compound such as `ice-cream`. A compound in one word, such as `cowshed`, does not agree with `cow shed`: one of these two words then stands alone, with a low `agreement`.",
+    "An hour of speech from three recognizers, 10,000 words each, takes about 25 seconds; time grows with the square of the length. Cut longer recordings into parts first."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'audio.word_consensus'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "audio.word_consensus",
+      "inputs": {
+        "transcripts": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.word_consensus inputs",
+    "type": "object",
+    "properties": {
+      "transcripts": {
+        "title": "list[Transcript]",
+        "description": "The transcripts of one recording by several recognizers. Give a list of Transcript, at least one."
+      }
+    },
+    "required": [
+      "transcripts"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `audio.word_consensus`: how long a word is that a recognizer gave as one instant.",
+    "properties": {
+      "point_width_s": {
+        "default": 0.0,
+        "description": "Seconds a word lasts, centered, where a recognizer gave its start and end as one instant. With 0 it stays an instant. It changes the times and spreads of the result, but not `span` of the agreement.",
+        "examples": [
+          0.2
+        ],
+        "minimum": 0,
+        "title": "Point Width S",
+        "type": "number"
+      }
+    },
+    "title": "WordConsensusParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.word_consensus outputs",
+    "type": "object",
+    "properties": {
+      "transcript": {
+        "title": "Transcript",
+        "$ref": "#/$defs/Transcript",
+        "description": "One transcript of the recording, with every word that any recognizer read. Where they read different words at one place it has the one that most read, and of equally many that of the transcript you list first. Units: Text; each word has a span, `start_ns`/`end_ns`, the medians of the recognizers' starts and ends in integer nanoseconds, and none where no recognizer gave a time. Where the medians run against the order of the words, neighbors share one. Resolution: One segment. The grid of the times is the coarsest of the transcripts."
+      },
+      "agreement": {
+        "title": "WordAgreement",
+        "$ref": "#/$defs/WordAgreement",
+        "description": "Per word of `transcript`: the share of the recognizers that read it (`agreement`), how many read any word at that place (`read_by`) and how many of them timed it (`timed_by`), and how far their starts and ends lie apart, and how far the word was moved from their median to keep the words in order (`moved_s`). Then per word and recognizer what it read there: `text`, `span`, `confidence`, and whether it is the word of `transcript` (`agrees`). Units: `agreement` is a fraction, from 0 to 1, of the recognizers whose transcript was not absent, one that heard nothing included. `start_spread_s` and `end_spread_s` are in s, the latest less the earliest, NaN where fewer than two gave a time. `moved_s` is in s, 0 for a word that was not moved and NaN for one without a time. `span` is in integer nanoseconds. Resolution: One row per word, the same rows as the words of `transcript`, and one per word and recognizer: `word` is the row of the word and `recognizer` the place, from 0, of the transcript in your list."
+      }
+    },
+    "required": [
+      "agreement",
+      "transcript"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TranscriptNode": {
+        "additionalProperties": false,
+        "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence"
+          },
+          "no_speech_prob": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "le": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "No Speech Prob"
+          },
+          "token_entropy": {
+            "anyOf": [
+              {
+                "ge": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Token Entropy"
+          },
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/TranscriptNode"
+            },
+            "title": "Children",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptNode",
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "description": "A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.\n\nA transcript is a `Text`: its `content` is its segments' texts in canonical form, joined by `SEGMENT_SEPARATOR`.\n\nEvery span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that\nproduced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript\nwith no span may declare neither.\n\n`language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in\nmore than one or could not be told, and None when nobody said. One without a language is written as\n`transcript@3.0`, without the field. One with a node carrying `no_speech_prob` or `token_entropy` is written as\n`transcript@3.2`; a transcript with neither new score keeps its earlier format.",
+        "properties": {
+          "format": {
+            "default": "transcript@3.1",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "additionalProperties": false,
+              "description": "A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.\n\n`children` are the stretches it divides into (a segment into words), in order.\n\n`no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a\nprobability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded\ntokens' distributions over the text tokens, without time or other control tokens. Both are None where the\nbackend gave no such score; a node carries them only where they were measured for that stretch, not\ninherited by its children or its parent.",
+              "properties": {
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                },
+                "span": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                      "properties": {
+                        "start_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "Start Ns",
+                          "type": "integer"
+                        },
+                        "end_ns": {
+                          "ge": -9223372036854775808,
+                          "le": 9223372036854775807,
+                          "title": "End Ns",
+                          "type": "integer"
+                        },
+                        "clock_id": {
+                          "minLength": 1,
+                          "title": "Clock Id",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start_ns",
+                        "end_ns",
+                        "clock_id"
+                      ],
+                      "title": "Span",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "confidence": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Confidence"
+                },
+                "no_speech_prob": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "le": 1,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "No Speech Prob"
+                },
+                "token_entropy": {
+                  "anyOf": [
+                    {
+                      "ge": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Token Entropy"
+                },
+                "children": {
+                  "default": [],
+                  "items": {
+                    "$ref": "#/$defs/TranscriptNode"
+                  },
+                  "title": "Children",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "title": "TranscriptNode",
+              "type": "object"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "extent": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                "properties": {
+                  "start_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  },
+                  "clock_id": {
+                    "minLength": 1,
+                    "title": "Clock Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns",
+                  "clock_id"
+                ],
+                "title": "Span",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "time_step_ns": {
+            "anyOf": [
+              {
+                "ge": -9223372036854775808,
+                "gt": 0,
+                "le": 9223372036854775807,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Step Ns"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Language"
+          }
+        },
+        "required": [
+          "segments"
+        ],
+        "title": "Transcript",
+        "type": "object",
+        "x-senselab-format": "transcript@3.1"
+      },
+      "WordAgreement": {
+        "additionalProperties": false,
+        "description": "How far recognizers agree on each word of a transcript, and what each of them read there.\n\nA recognizer is named by the place, from 0, of its transcript in the list given. `transcripts` is how many were\ngiven; `absent_source` names those that were absent and `absent_cause` why: a cause of the content. The others,\n`compared` in number, were compared, those without a word included.\n\nOne row per word of the transcript, in order: `agreement` is the share of those compared that read this word,\n`read_by` how many read any word at its place and `timed_by` how many of them gave it a time. `start_spread_s` and\n`end_spread_s` are the latest less the earliest start and end among these, NaN under two.\n`moved_s` is how far the word's time in the transcript lies from the median of these times, at its start or its end,\nwhichever is farther: 0 unless the times run against the order of the words, and NaN for a word without a time.\n\nOne row per word and recognizer that read any word there, in that order: `word` is the word's row, `text` and `span`\nthe recognizer's own (None: it gave no time), `confidence` its own (NaN: none), and `agrees` whether it read the\nword that the transcript has.",
+        "properties": {
+          "format": {
+            "default": "word-agreement@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "transcripts": {
+            "minimum": 1,
+            "title": "Transcripts",
+            "type": "integer"
+          },
+          "absent_source": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Absent Source",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "absent_cause": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Absent Cause",
+            "type": "array"
+          },
+          "agreement": {
+            "description": "1-D array. One fraction per row, from 0 to 1; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Agreement",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "read_by": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Read By",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "timed_by": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Timed By",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "start_spread_s": {
+            "description": "1-D array in s. One distance in time per word; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Spread S",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "s"
+          },
+          "end_spread_s": {
+            "description": "1-D array in s. One distance in time per word; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Spread S",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "s"
+          },
+          "moved_s": {
+            "description": "1-D array in s. One distance in time per word; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Moved S",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "s"
+          },
+          "word": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Word",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "recognizer": {
+            "description": "1-D array. One place or count per row, from 0.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Recognizer",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "text": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Text",
+            "type": "array"
+          },
+          "agrees": {
+            "description": "1-D array. One true or false per row.",
+            "items": {
+              "type": "boolean"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Agrees",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "confidence": {
+            "description": "1-D array. One fraction per row, from 0 to 1; a NaN is a missing one.",
+            "items": {
+              "type": "number"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Confidence",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "span": {
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "The half-open interval `[start_ns, end_ns)` on `clock_id`; `end_ns >= start_ns`.",
+                  "properties": {
+                    "start_ns": {
+                      "ge": -9223372036854775808,
+                      "le": 9223372036854775807,
+                      "title": "Start Ns",
+                      "type": "integer"
+                    },
+                    "end_ns": {
+                      "ge": -9223372036854775808,
+                      "le": 9223372036854775807,
+                      "title": "End Ns",
+                      "type": "integer"
+                    },
+                    "clock_id": {
+                      "minLength": 1,
+                      "title": "Clock Id",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start_ns",
+                    "end_ns",
+                    "clock_id"
+                  ],
+                  "title": "Span",
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Span",
+            "type": "array"
+          }
+        },
+        "required": [
+          "transcripts",
+          "absent_source",
+          "absent_cause",
+          "agreement",
+          "read_by",
+          "timed_by",
+          "start_spread_s",
+          "end_spread_s",
+          "moved_s",
+          "word",
+          "recognizer",
+          "text",
+          "agrees",
+          "confidence",
+          "span"
+        ],
+        "title": "WordAgreement",
+        "type": "object",
+        "x-senselab-format": "word-agreement@1.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "transcripts",
+        "transcripts"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.word_consensus/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "audio.WordConsensus",
+    "function": "audio.word_consensus"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

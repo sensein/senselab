@@ -1,0 +1,628 @@
+{
+  "task": "metrics.box_detection",
+  "version": "1",
+  "kind": "transform",
+  "description": "Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.\n\nBoth sides are rows with the four columns of a box, as the video tools give them: a row for each box and frame,\nwhose label is the tile. A frame that was looked at and has no box is a row with a missing (NaN) box. A frame\nwithout a row was not looked at. `skipped` says whether such a labeled frame is left out or its boxes are missed.\nThe misses of a tool that writes no row where it finds nothing are so not counted: give it such rows, or set\n`skipped=\"missed\"`. Frames that have no label count nowhere. The labeled frame and the tool's that are each other's\nnearest in time, within `tolerance_s`, are one.\n\nIn each frame the tool's boxes go in the order of their `score`, the highest first, or as given without one. Each\ntakes the labeled box that it overlaps most, by `min_overlap` or more, and that no other has taken. One that takes\nnone is false, a second box on one face too. This is how COCO counts, at one\noverlap, but for a label to be ignored together with a height limit or `only`: a box can then take a label of\nanother height before the ignored one, and a second box there is false.\n\nA labeled box with a value above 0 in a column `ignore`, such as a crowd or a drawing, is not to be found. Any\nnumber of boxes that find nobody else, and have at least `min_overlap` of their own area in it, count nowhere.\n\nEach measure but `frames` pools over recordings as counts. Average precision does not:\n`senselab.evaluation.box_report` gives it for a dataset. The\nresult's record, under `senselab:validation`, counts the labeled frames (`labeled_frames`), those the tool did not\nlook at (`labeled_frames_not_looked_at`) with the boxes to be found in them (`boxes_in_them`), the tool's frames\nthat have no label (`frames_without_a_label`), and its boxes that count nowhere (`boxes_ignored`).",
+  "limits": [
+    "Results depend on the overlap; report it. Tools box more or less of a head than labels do, and one whose boxes are only wider counts as missing the face: compare them with `overlap=\"smaller\"` too.",
+    "A frame in which a tool has no row counts as not looked at, not as missed, unless you set `skipped=\"missed\"`. Tools look at some frames only: at `fps=8`, a video of 29.97 frames a second gives about a quarter of the frames labeled every half second. Label frames that the tools look at, such as those at the times of their rows. A comparison prints how many each tool looked at, for which it scores each recording a second time.",
+    "`false_per_frame` counts each tile of a picture as a frame.",
+    "A box on somebody the labels leave out is false. Mark such places with `ignore`.",
+    "The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at; `frames_without_a_label`, frames of the tool that have no label, which are not scored; `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`, boxes of the tool that count neither as right nor as false."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'metrics.box_detection'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['measure'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy-box-detection"
+      ],
+      "stacks": [
+        "metric"
+      ]
+    },
+    "example": {
+      "task": "metrics.box_detection",
+      "inputs": {
+        "reference": "<object>",
+        "hypothesis": "<object>"
+      },
+      "params": {
+        "measure": "recall"
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.box_detection inputs",
+    "type": "object",
+    "properties": {
+      "reference": {
+        "title": "Intervals",
+        "description": "The labeled boxes, a row for each box and labeled frame, with the tile as its label. A frame without anybody is a row with a missing (NaN) box. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      },
+      "hypothesis": {
+        "title": "Intervals",
+        "description": "The boxes to score, such as the faces of `video.face_boxes`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "hypothesis",
+      "reference"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `metrics.box_detection`; `min_overlap` and `tolerance_s` have the packaged value when None.",
+    "properties": {
+      "measure": {
+        "contract_probe": "f1",
+        "description": "What to score: `recall`, the share of the labeled boxes that were found; `precision`, the share of the boxes given that are right; `f1`, both in one; `false_per_frame`, the false boxes over the frames counted, each tile of a picture being one; or `frames`, the share of the labeled frames that the tool looked at.",
+        "enum": [
+          "recall",
+          "precision",
+          "f1",
+          "false_per_frame",
+          "frames"
+        ],
+        "examples": [
+          "recall",
+          "false_per_frame"
+        ],
+        "title": "Measure",
+        "type": "string"
+      },
+      "reference_box": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "What the names of the box's columns in `reference` start with: `face_` for `face_x`, `face_y`, `face_width`, and `face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
+        "examples": [
+          "face_"
+        ],
+        "title": "Reference Box"
+      },
+      "hypothesis_box": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The same for the box in `hypothesis`. None: the only box they have.",
+        "examples": [
+          "face_"
+        ],
+        "title": "Hypothesis Box"
+      },
+      "overlap": {
+        "default": "union",
+        "description": "How much two boxes overlap: the area they share over the area they cover together (`union`), or over that of the `smaller` one, for tools that box more or less of a person than the labels do.",
+        "enum": [
+          "union",
+          "smaller"
+        ],
+        "title": "Overlap",
+        "type": "string"
+      },
+      "min_overlap": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The least overlap of a box with a labeled one for the two to be one. None: the packaged value.",
+        "examples": [
+          0.5
+        ],
+        "title": "Min Overlap"
+      },
+      "min_score": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The lowest score of a box that counts, in the column `score` of the same start as the box's. None: every box the tool gave.",
+        "examples": [
+          0.7
+        ],
+        "title": "Min Score"
+      },
+      "only": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "A column of `reference`, such as `child`: only the labeled boxes where it is above 0 are to be found. The others are neither missed nor, when found, false. None: all of them.",
+        "examples": [
+          "child"
+        ],
+        "title": "Only"
+      },
+      "min_height": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The least height of the labeled boxes that are to be found, in the unit of the box. A lower box of the tool that finds none is not false. None: any.",
+        "examples": [
+          32.0
+        ],
+        "title": "Min Height"
+      },
+      "max_height": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The same for the height that a box is under. None: any.",
+        "examples": [
+          64.0
+        ],
+        "title": "Max Height"
+      },
+      "tolerance_s": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The most seconds between the start of a labeled frame and that of the tool's for them to be one. None: the packaged value.",
+        "examples": [
+          0.005
+        ],
+        "title": "Tolerance S"
+      },
+      "skipped": {
+        "default": "left_out",
+        "description": "What a labeled frame is that the tool did not look at, one where it has no row: `left_out` of the count, or what is labeled in it `missed`.",
+        "enum": [
+          "left_out",
+          "missed"
+        ],
+        "title": "Skipped",
+        "type": "string"
+      }
+    },
+    "required": [
+      "measure"
+    ],
+    "title": "BoxDetectionParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy-box-detection": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.box_detection outputs",
+    "type": "object",
+    "properties": {
+      "metric": {
+        "title": "Metric",
+        "$ref": "#/$defs/Metric",
+        "description": "The boxes found, missed, and given falsely in the labeled frames, at one overlap. Units: A fraction; for `false_per_frame`, boxes per frame. Resolution: One number per comparison."
+      }
+    },
+    "required": [
+      "metric"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Metric": {
+        "additionalProperties": false,
+        "description": "The value of metric `name`, in `unit`, computed over `items` items.\n\nA ratio metric carries the `numerator` and `denominator` of its `value`, so that the aggregate over several\nresults is the ratio of their sums; a metric that is not a ratio of sums carries neither. A zero denominator\n(with a zero numerator) is a result with nothing to score; `empty_value` is what the metric declares such a\nresult, and the value of an aggregate whose summed denominator is 0 (None: undefined).",
+        "properties": {
+          "format": {
+            "default": "metric@2.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "items": {
+            "minimum": 1,
+            "title": "Items",
+            "type": "integer"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Numerator"
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Denominator"
+          },
+          "empty_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Empty Value"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "unit",
+          "items"
+        ],
+        "title": "Metric",
+        "type": "object",
+        "x-senselab-format": "metric@2.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "reference",
+        "hypothesis"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy-box-detection",
+      "version": "1",
+      "stack": "metric",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of metrics.box_detection/numpy-box-detection: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "metrics.BoxDetection",
+    "function": "metrics.box_detection"
+  },
+  "stacks": [
+    "metric"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

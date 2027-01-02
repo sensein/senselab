@@ -1,0 +1,226 @@
+{
+  "task": "metrics.cca",
+  "version": "1",
+  "kind": "transform",
+  "description": "Score two sets of embeddings of the same items: the mean of their squared canonical correlations, 0 to 1.\n\nWhen the two ranks after centering sum to more than one less than the number of items, at least that many\ncorrelations are 1 by construction. The result carries a note counting them,\n`correlations_that_are_1_by_construction`; there is no note when none is forced.",
+  "limits": [
+    "A high value means the sets span alike places, not that the same recording has alike rows: an invertible linear mixing of one set leaves the value unchanged, and the sets need not agree on any single item.",
+    "With `n` items, centered data span at most `n - 1` dimensions. If either set varies in all `n - 1`, every correlation is 1 by construction, so the task refuses it: give more items. If the two ranks sum to more than `n - 1`, at least the excess over `n - 1` correlations are 1 by construction; the result carries a note, `correlations_that_are_1_by_construction`, counting them, and the value is lifted by them.",
+    "Unrelated sets do not give 0: they give about the larger of the two ranks divided by `n - 1`, such as 0.48 for 400 items of 192 dimensions.",
+    "A pair with an absent or missing member is left out and counted, `pairs_left_out`. A dimension constant over the items, or a sum of others, up to float32 rounding, adds no correlation. A set with no varying dimension is refused. The result counts only the pairs scored.",
+    "The value grows with the ranks fitted, so compare sets with the same number of items and the same ranks.",
+    "The result's record, under `senselab:validation`, counts: `correlations_that_are_1_by_construction`, canonical correlations that are 1 by construction, because the two ranks sum to more than one less than the number of items; `pairs_left_out`, pairs left out because a member is absent or missing."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'metrics.cca'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy-cca"
+      ],
+      "stacks": [
+        "metric"
+      ]
+    },
+    "example": {
+      "task": "metrics.cca",
+      "inputs": {
+        "first": "<object>",
+        "second": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.cca inputs",
+    "type": "object",
+    "properties": {
+      "first": {
+        "title": "list[Embedded]",
+        "description": "A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all of one space; the rows are read in order, an absent value being one row. Give a list of Embedding, EmbeddingRows or ReducedEmbeddings, at least one."
+      },
+      "second": {
+        "title": "list[Embedded]",
+        "description": "A list of embeddings of the same items, in the same order, with the same number of rows; a different space and number of dimensions than `first` are allowed. Give a list of Embedding, EmbeddingRows or ReducedEmbeddings, at least one."
+      }
+    },
+    "required": [
+      "first",
+      "second"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `metrics.cca`.",
+    "properties": {
+      "standardize": {
+        "default": true,
+        "description": "Center each dimension and scale it to unit variance first. Turn it off to center only: the value is unchanged, up to rounding.",
+        "title": "Standardize",
+        "type": "boolean"
+      }
+    },
+    "title": "CcaParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy-cca": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "metrics.cca outputs",
+    "type": "object",
+    "properties": {
+      "metric": {
+        "title": "Metric",
+        "$ref": "#/$defs/Metric",
+        "description": "The mean of the squared canonical correlations of the two sets, over the smaller of the two ranks after centering (the number of canonical correlations): the share of the linear structure one set shares with the other. Units: A fraction from 0 to 1; 1 is the same linear structure. Resolution: One number per comparison."
+      }
+    },
+    "required": [
+      "metric"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Metric": {
+        "additionalProperties": false,
+        "description": "The value of metric `name`, in `unit`, computed over `items` items.\n\nA ratio metric carries the `numerator` and `denominator` of its `value`, so that the aggregate over several\nresults is the ratio of their sums; a metric that is not a ratio of sums carries neither. A zero denominator\n(with a zero numerator) is a result with nothing to score; `empty_value` is what the metric declares such a\nresult, and the value of an aggregate whose summed denominator is 0 (None: undefined).",
+        "properties": {
+          "format": {
+            "default": "metric@2.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "items": {
+            "minimum": 1,
+            "title": "Items",
+            "type": "integer"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Numerator"
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Denominator"
+          },
+          "empty_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Empty Value"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "unit",
+          "items"
+        ],
+        "title": "Metric",
+        "type": "object",
+        "x-senselab-format": "metric@2.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy-cca",
+      "version": "1",
+      "stack": "metric",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of metrics.cca/numpy-cca: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "metrics.Cca",
+    "function": "metrics.cca"
+  },
+  "stacks": [
+    "metric"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

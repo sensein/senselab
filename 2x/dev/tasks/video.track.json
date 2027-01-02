@@ -1,0 +1,661 @@
+{
+  "task": "video.track",
+  "version": "4",
+  "kind": "transform",
+  "description": "Give each box a number, the same for the boxes of one person as long as that is clear, by their places alone.\n\n`boxes` are the rows of any tool that finds faces, people, or objects: a row per box and frame, labeled by its tile,\nwith the four columns of its box. The output `boxes` has the same rows in the same order with one column more,\n`track`: whole numbers from 1 on, no two tiles having one in common. They start again in each recording, so track 1\nof one is nobody of another. A row without a box, or with a score under\n`min_score`, has none (NaN). Embeddings paired with the rows still match them. Nothing is picked, joined, or left\nout: `signal.select_rows` with `column=\"track\"` keeps the rows of one person.\n\nA track is a person who is followed for as long as the places leave no doubt. Where two people could be exchanged,\nas when they meet, both tracks end and new ones begin, since pieces can be joined later and nothing shows a swap. So\none person normally has several tracks. `tracks` has a row for each, from its first box to the end of its last, with\nthe number of its `boxes`, the `longest_gap` without one in seconds, and `ended_unclear`, 1 where it ended because\nof such a doubt and 0 where nobody was found for `lost_s` or the rows end. Which tracks are one person can be asked\nof their faces, by `video.face_embeddings` and `signal.group_embeddings`.\n\n`margin` says how cautious this is. A lower one gives longer tracks, and in a crowd more of them go over to someone\nelse, which nothing shows; a higher one ends more tracks. With 0.1, the packaged value, in 401 real videos of\nchildren and adults who play, with at 10 frames a second every head labeled, 867 people got 35 new tracks, and no\ntrack went over. Where people overlap it does worse: in 25 videos of dancers, with every body labeled, at 10 a\nsecond a track went over 223 times in 112,654 boxes, and 273 people got 2,330 new tracks.\n\nA camera that turns moves everyone at once, so that each stands where the neighbor was. Where three or more\ntracks agree on one shift, it is followed; where the boxes fit as well without it, the tracks end. In 40 made\nclips of three to five people in a row, at 10 boxes a second and a turn of 40 degrees a second, a track still\nwent over 93 times in 19,280 boxes, and people got 5,729 new tracks. Two cases stay wrong, as the boxes do not\nshow them: a fast turn while people enter or leave, where most tracks are of no use, and a fast turn with one or\ntwo people in view. Where the camera turns fast, look at the video before you use a track.\n\nEach tile is a camera of its own, and is followed alone. A cut, or another camera in the same tile, is not\nnoticed and can join two people in one track. Of two boxes on one face the track goes on with the better one, or\nends where they fit about alike. Someone who comes back after `lost_s` has a new track, and someone who sits\ndown in another's place within it can get the other's.\n\nThe finder's rate matters, and the packaged one of the face tools, 2 frames a second, is too low: in 1,000 boxes\na track went over about 2 times at 6 boxes a second, 6 at 4, and 10 at 2. Set the finder's `fps` to 10 or more.\nThe result's record counts the tiles with fewer than 6 boxes a second (`tiles_with_few_boxes_a_second`, under\n`senselab:validation`), and the log says how many there were; they are followed all the same. At 2 a second half\nof the tracks of the made clips were a single box. With frames further apart than `lost_s` each box is a track\nof its own.\n\nThe time grows fast with the people in one tile: an hour at 10 frames a second takes about 20 seconds with 5 people,\nand about 20 minutes with 30.",
+  "limits": [
+    "A person normally has several tracks: one ends when the person is not found for `lost_s`, and when two people could be exchanged. Join them by other means, such as `video.face_embeddings`.",
+    "`margin` trades swaps against breaks. A lower value gives longer tracks, and in a crowd more of them go over to someone else, which nothing shows. A higher one ends more tracks where people come close.",
+    "Children and adults who play, 95,747 labeled heads, about 10 a second: a track went over to someone else 0 times and people got 45 new tracks with a `margin` of 0.5, 0 and 35 with 0.1 and with 0, and 1 and 70 with SORT, a known tracker.",
+    "Pedestrians, 23,653 boxes of a detector, counted the same way: 225 and 1,797 with 0.5, 323 and 927 with 0.1, 354 and 867 with 0, 463 and 618 with SORT. Dancers who overlap, 112,654 labeled bodies: 64 and 14,178, 223 and 2,330, 376 and 1,705, and 706 and 496. SORT left 1 to 4 % of the boxes without a track.",
+    "It is made for a few people, as in videos of a home, a playroom, or a talk. In crowds SORT did better.",
+    "0.1 was chosen on the videos above. On 98 others with many people (PersonPath22, 292,588 boxes, 5 frames a second), read once after, a track went over 4,395 times and people got 16,307 new tracks; with 0.5 it was 1,720 and 41,900, and with SORT, which left 6 % of the boxes without a track, 3,525 and 7,492.",
+    "A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made clips of people in a row, at 10 boxes a second, people got 5,729 new tracks in 19,280 boxes, and a track went over to someone else 93 times. At 6 boxes a second and 60 degrees it was 431 times in 11,057 boxes.",
+    "When the camera turns fast while people enter or leave, or with one or two people in view, tracks go over to someone else often, and the boxes do not show it. Look at the video before you use a track there.",
+    "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four times as often as at 6, and half of the tracks were a single box. The log and the result's record say how many tiles had fewer than 6 boxes a second.",
+    "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",
+    "Where the finder gives two boxes for one face, the track goes on with the better one, or ends where they fit about alike.",
+    "Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5 people, and about 20 minutes with 30.",
+    "The result's record, under `senselab:validation`, counts: `tiles_with_few_boxes_a_second`, tiles with too few boxes a second to follow people well."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.track'",
+      "task_version": "optional; the declared version, '4'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "video.track",
+      "inputs": {
+        "boxes": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.track inputs",
+    "type": "object",
+    "properties": {
+      "boxes": {
+        "title": "Intervals",
+        "description": "The boxes to follow, from any tool that finds faces, people, or objects: a row for each box in each frame, labeled by its tile, with columns for its `x`, `y`, `width`, and `height`, such as `faces` of `video.face_boxes`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "boxes"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `video.track`; `lost_s` and `margin` have the packaged value when None.",
+    "properties": {
+      "box": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "What the names of the box's columns start with: `face_` for `face_x`, `face_y`, `face_width`, and `face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
+        "examples": [
+          "face_"
+        ],
+        "title": "Box"
+      },
+      "min_score": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The lowest score of a box that is followed, in the column `score` of the same start as the box's; a box under it has no track. None: every box the finder gave.",
+        "examples": [
+          0.7
+        ],
+        "title": "Min Score"
+      },
+      "lost_s": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The most seconds from one box of a person to the next. After a longer time, whoever is there gets a new track. Longer bridges more gaps, and joins more often someone who took another's place. None: the packaged value.",
+        "examples": [
+          2.0
+        ],
+        "title": "Lost S"
+      },
+      "margin": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "How much worse than the best match the next best must be for a track to go on, in sizes of a box. Both tracks end where it is less. A lower value gives longer tracks, and in a crowd more of them go over to someone else in silence; a higher one ends more tracks. 0 always takes the best match. None: the packaged value.",
+        "examples": [
+          0.5
+        ],
+        "title": "Margin"
+      }
+    },
+    "title": "TrackParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.track outputs",
+    "type": "object",
+    "properties": {
+      "boxes": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The rows given, with the number of each box's track in the column `track`. Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; `track` without a unit; the other columns as they were given. Resolution: The rows given, in their order. A row without a box has no track (NaN). The numbers start again in each recording."
+      },
+      "tracks": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each track: the number of its boxes, the longest time without one, and whether it ended because two people could be exchanged (`ended_unclear`). Units: `start_ns`/`end_ns`, integer nanoseconds on the video's clock; `longest_gap` in s; the rest without a unit. Resolution: One row per track, from its first box to the end of its last."
+      }
+    },
+    "required": [
+      "boxes",
+      "tracks"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "4",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.track/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.Track",
+    "function": "video.track"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

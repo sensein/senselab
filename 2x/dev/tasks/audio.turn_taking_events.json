@@ -1,0 +1,746 @@
+{
+  "task": "audio.turn_taking_events",
+  "version": "1",
+  "kind": "transform",
+  "description": "Read the frames of `audio.turn_taking` where a dyad's turns, interpausal units and backchannels say to.\n\n`turns`, `ipus` (stretches of one speaker's speech between pauses) and `backchannels` are labeled by speaker as\nthe frames' columns are; rows of other labels are left out. A backchannel listed in `ipus` too is the unit of the\nsame label and times, and is not part of the floor. A reading the frames do not cover is missing (NaN).\n\n- `shifts`: one row per pair of consecutive turns of different speakers, labeled by the next speaker, between the\n  first's end and the second's onset; the floor changes at the row's start. `gap` is negative in an overlap;\n  `p_now_mean` and `p_future_mean` average the next speaker's projection over the window before the change,\n  `p_now_at_change` reads it there; `projected` is 1 when `p_now_mean` is above `shift_threshold`; `lead` is how\n  long `p_now` had stayed above it.\n- `pauses`: one row per mutual silence, labeled by the speaker who spoke last. `shift` is 1 when the other speaks\n  next; `p_shift` is the other's mean `p_now` early in the pause; `projected_shift` calls it at `shift_threshold`\n  and `correct` compares the two; `with_backchannel` is 1 when a backchannel is heard in it.\n- `opportunities`: the frames where a listener's `p_bc` peaks, labeled by the listener, with the row of\n  `backchannels` that answered it (`answered_by`). `Absent` when the frames hold no `p_bc`.\n- `backchannels`: the given ones with `p_bc_at_onset` and the row of `opportunities` each `answers`, at most one\n  each way, earliest first.\n- `speakers` and `dyad`: counts, means and rates of the above, a row per speaker and one for both. Pauses with a\n  backchannel are counted but not scored. A rate is per minute of the other speaker's speech.",
+  "limits": [
+    "Reads the frames of `audio.turn_taking`, with the limits of its models: trained on English conversations, and two speakers.",
+    "The thresholds and windows in the params are not fitted to labeled dialogue."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'audio.turn_taking_events'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "audio.turn_taking_events",
+      "inputs": {
+        "frames": "<object>",
+        "turns": "<object>",
+        "ipus": "<object>",
+        "backchannels": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.turn_taking_events inputs",
+    "type": "object",
+    "properties": {
+      "frames": {
+        "title": "Intervals",
+        "description": "The frames of `audio.turn_taking`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      },
+      "turns": {
+        "title": "Intervals",
+        "description": "The speaker turns, labeled as the frames' columns name the speakers. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      },
+      "ipus": {
+        "title": "Intervals",
+        "description": "Stretches of one speaker's speech between pauses, labeled the same way. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      },
+      "backchannels": {
+        "title": "Intervals",
+        "description": "The backchannels, labeled the same way, as `audio.backchannels` gives them. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "backchannels",
+      "frames",
+      "ipus",
+      "turns"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `audio.turn_taking_events`: where the projection is read and the bars its calls are made at.",
+    "properties": {
+      "projection_window_s": {
+        "default": 0.5,
+        "description": "Seconds before a shift over which the next speaker's projection is averaged.",
+        "examples": [
+          0.5
+        ],
+        "minimum": 0,
+        "title": "Projection Window S",
+        "type": "number"
+      },
+      "pause_offset_s": {
+        "default": 0.05,
+        "description": "Seconds into a pause its reading starts.",
+        "examples": [
+          0.05
+        ],
+        "minimum": 0,
+        "title": "Pause Offset S",
+        "type": "number"
+      },
+      "pause_read_s": {
+        "default": 0.2,
+        "description": "Seconds a pause is read for, cut at its end.",
+        "examples": [
+          0.2
+        ],
+        "minimum": 0,
+        "title": "Pause Read S",
+        "type": "number"
+      },
+      "min_pause_s": {
+        "default": 0.25,
+        "description": "Seconds of the shortest mutual silence that is a pause.",
+        "examples": [
+          0.25
+        ],
+        "minimum": 0,
+        "title": "Min Pause S",
+        "type": "number"
+      },
+      "shift_threshold": {
+        "default": 0.5,
+        "description": "`p_now` above which a speaker is projected to hold the floor.",
+        "examples": [
+          0.5
+        ],
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Shift Threshold",
+        "type": "number"
+      },
+      "opportunity_threshold": {
+        "default": 0.5,
+        "description": "`p_bc` above which a local maximum is a backchannel opportunity.",
+        "examples": [
+          0.5
+        ],
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Opportunity Threshold",
+        "type": "number"
+      },
+      "opportunity_separation_s": {
+        "default": 1.0,
+        "description": "Least seconds between two opportunities of one listener; the taller is kept, of equal ones the earlier.",
+        "examples": [
+          1.0
+        ],
+        "minimum": 0,
+        "title": "Opportunity Separation S",
+        "type": "number"
+      },
+      "response_early_s": {
+        "default": 0.5,
+        "description": "Seconds before an opportunity a backchannel answering it may start.",
+        "examples": [
+          0.5
+        ],
+        "minimum": 0,
+        "title": "Response Early S",
+        "type": "number"
+      },
+      "response_late_s": {
+        "default": 1.0,
+        "description": "Seconds after an opportunity a backchannel answering it may start.",
+        "examples": [
+          1.0
+        ],
+        "minimum": 0,
+        "title": "Response Late S",
+        "type": "number"
+      }
+    },
+    "title": "TurnTakingEventsParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.turn_taking_events outputs",
+    "type": "object",
+    "properties": {
+      "shifts": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each change of speaker: the gap, and whether the projection foresaw who takes the floor. Units: Columns in `s`, shares and flags; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock. Resolution: One row per change of speaker."
+      },
+      "pauses": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each mutual silence: whether the floor changed and whether the projection called it. Units: Flags and shares; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock. Resolution: One row per pause."
+      },
+      "opportunities": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The moments a listener is projected to give a backchannel, and whether one answered; absent when the frames were made with `backchannel=False`. Units: A probability and a row number; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock. Resolution: One row per opportunity, at 100 ms frames."
+      },
+      "backchannels": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each given backchannel with the projected probability at its onset. Units: A probability and a row number; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock. Resolution: One row per backchannel."
+      },
+      "speakers": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "Each speaker's counts, means and rates of the above. Units: Per column; counts, `s`, rates per minute and fractions; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock. Resolution: One row per speaker."
+      },
+      "dyad": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "The counts and accuracies of the shifts and pauses for the two speakers together. Units: Per column; counts and fractions; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock. Resolution: One row for the recording."
+      }
+    },
+    "required": [
+      "backchannels",
+      "dyad",
+      "opportunities",
+      "pauses",
+      "shifts",
+      "speakers"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "frames",
+        "turns"
+      ],
+      "property": "clock_id"
+    },
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "frames",
+        "ipus"
+      ],
+      "property": "clock_id"
+    },
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "frames",
+        "backchannels"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.turn_taking_events/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "audio.TurnTakingEvents",
+    "function": "audio.turn_taking_events"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}

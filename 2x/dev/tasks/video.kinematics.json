@@ -1,0 +1,758 @@
+{
+  "task": "video.kinematics",
+  "version": "1",
+  "kind": "transform",
+  "description": "Measure joint angles and point speeds from `poses`, and the smoothness of each point in each span.\n\n`poses` is the output `poses` of `video.body_pose`: one row per person and frame, with `<point>_x`, `<point>_y`\nin pixels and `<point>_score`. `spans` are stretches on the same clock, such as the turns of a recording.\n\n`measures` has the rows of `poses`, in their order, with `track` first when `poses` has that column, then\n`<middle>_angle` in degrees from 0 to 180 for each joint, the angle between the two arms at the middle point\nin the plane of the picture, and for each point, in the order of `points`, `<point>_speed` in pixels a\nsecond and `<point>_speed_normalized` in units of `reference_length` at that row. A speed is the distance\nfrom the previous row of the same group over the time between the rows, read from `start_ns`, never an\nassumed step. `smoothness` has a row for each span and each group with a row in it, labeled by the span\nand with `track` first when `poses` has that column, with `<point>_sal`, the spectral arc length\n(Balasubramanian et al., 2015) of the point's speed profile in the span, a number at most 0, closer to 0\nthe smoother: the zero-padded spectrum is normalized by its largest amplitude, kept to `max_freq_hz`\n(10 unless set, and to half the rate of the rows when that is lower), and the arc length is taken over\nthe stretch from the first to the last amplitude at least `amplitude_threshold`, in the plane of\nfrequency over that stretch's span and amplitude.\n\nA point is used only when its place is finite and its score is at least `min_score`; a missing point, or one\nunder the limit, gives NaN, never 0, and a speed across a row without the point is NaN. A step longer\nthan `longest_gap_s` between the starts of two rows of a group gives NaN for the speed, and for the\nsmoothness of a span that holds it. Rows are grouped by label and track when `poses` has a `track`\ncolumn, a row without a track being its own group, and all together otherwise; each group is taken\nin time order. Without a `track` column, poses with more than one label are refused: give the rows\na `track`, or keep one label with `signal.select_rows` first. A span with fewer than two\nspeeds of a point, or with a NaN speed between them, has no smoothness (NaN). A summary over rows,\nsuch as a mean angle per track, is `signal.summarize` over `measures`.\n\nPixels are places in the picture, not distances in the world. Turning toward the camera changes angles and\nlengths, so a normalized speed is free of the distance to the camera only for a body facing the camera. Body\npoints jump from frame to frame, so smooth the `x` and `y` columns first, as in the example, and only then\ntake a speed from them. It runs no model.",
+  "limits": [
+    "Angles and lengths are in the plane of the picture. A person turning toward the camera changes both, so a normalized speed is free of the distance to the camera only for a body facing the camera; pixels are not distances in the world.",
+    "Body points jump from frame to frame, so speed needs smoothing first: smooth the `x` and `y` columns before the call, as in the example. This tool does not smooth.",
+    "Scores have a scale of their own for each backend of `video.body_pose`, so `min_score` is stated by the caller, not packaged. A point under it gives NaN.",
+    "Without a `track` column, `poses` with more than one label are refused: give the rows a `track`, or keep one label with `signal.select_rows` first.",
+    "Smoothness uses the speed profile normalized by its largest spectral amplitude, kept to `max_freq_hz` (10 unless set), over the stretch from the first to the last amplitude at least `amplitude_threshold` (0.05 unless set), with zero-padding level `padding` (4 unless set). When the rate of the rows is under twice `max_freq_hz`, frequencies end at half the rate. It runs no model."
+  ],
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.kinematics'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['joints', 'longest_gap_s', 'min_score', 'points', 'reference_length'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, only those that change, per `backend_params`; every entry is checked and the chosen backend's is used (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "video.kinematics",
+      "inputs": {
+        "poses": "<object>",
+        "spans": "<object>"
+      },
+      "params": {
+        "joints": [
+          [
+            "left_shoulder",
+            "left_elbow",
+            "left_wrist"
+          ]
+        ],
+        "points": [
+          "left_wrist"
+        ],
+        "reference_length": [
+          "left_shoulder",
+          "right_shoulder"
+        ],
+        "min_score": 0.5,
+        "longest_gap_s": 0.5
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.kinematics inputs",
+    "type": "object",
+    "properties": {
+      "poses": {
+        "title": "Intervals",
+        "description": "The body points of `video.body_pose`: a row per person and frame, with `<point>_x` and `<point>_y` in pixels and `<point>_score`. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      },
+      "spans": {
+        "title": "Intervals",
+        "description": "The stretches to measure smoothness in, on the same clock, such as the turns of a recording. Give the Intervals object as its format schema gives it; a string is not read as a path.",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "poses",
+      "spans"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `video.kinematics`: the joints, the points, the reference length, and the smoothness settings.",
+    "properties": {
+      "joints": {
+        "contract_probe": [
+          [
+            "left_shoulder",
+            "left_elbow",
+            "left_wrist"
+          ]
+        ],
+        "description": "Each joint as three point names: the first and third, and the middle point the angle is at, such as `left_shoulder`, `left_elbow`, `left_wrist`. The angle is named by the middle point.",
+        "examples": [
+          [
+            [
+              "left_shoulder",
+              "left_elbow",
+              "left_wrist"
+            ]
+          ]
+        ],
+        "items": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "type": "array"
+        },
+        "minItems": 1,
+        "title": "Joints",
+        "type": "array"
+      },
+      "points": {
+        "contract_probe": [
+          "left_wrist"
+        ],
+        "description": "The points whose speed is measured, such as `left_wrist`.",
+        "examples": [
+          [
+            "left_wrist"
+          ]
+        ],
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "title": "Points",
+        "type": "array"
+      },
+      "reference_length": {
+        "contract_probe": [
+          "left_shoulder",
+          "right_shoulder"
+        ],
+        "description": "Two point names whose distance in pixels divides each speed, such as the two shoulders. The distance is taken at the row of the speed.",
+        "examples": [
+          [
+            "left_shoulder",
+            "right_shoulder"
+          ]
+        ],
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "title": "Reference Length",
+        "type": "array"
+      },
+      "min_score": {
+        "contract_probe": 0.5,
+        "description": "The lowest score of a point that is used; a point under it, or with a missing place, gives NaN. Scores have a scale of their own for each backend of `video.body_pose`, so this is stated, not packaged.",
+        "examples": [
+          0.5
+        ],
+        "minimum": 0,
+        "title": "Min Score",
+        "type": "number"
+      },
+      "longest_gap_s": {
+        "contract_probe": 0.5,
+        "description": "The longest time between the starts of two rows of a track that a speed may span, in seconds. A longer step gives NaN for the speed, and for the smoothness of a span that holds it.",
+        "examples": [
+          0.5
+        ],
+        "exclusiveMinimum": 0,
+        "title": "Longest Gap S",
+        "type": "number"
+      },
+      "max_freq_hz": {
+        "default": 10.0,
+        "description": "The highest frequency kept in the spectral arc length, in Hz.",
+        "examples": [
+          10.0
+        ],
+        "exclusiveMinimum": 0,
+        "title": "Max Freq Hz",
+        "type": "number"
+      },
+      "amplitude_threshold": {
+        "default": 0.05,
+        "description": "The lowest share of the largest spectral amplitude kept in the spectral arc length: the stretch from the first to the last amplitude at least this share is measured.",
+        "examples": [
+          0.05
+        ],
+        "exclusiveMaximum": 1,
+        "minimum": 0,
+        "title": "Amplitude Threshold",
+        "type": "number"
+      },
+      "padding": {
+        "default": 4,
+        "description": "The zero-padding level of the spectral arc length: the transform length is `2 ** (ceil(log2(n)) + padding)` for a profile of `n` speeds, with zeros added at the end.",
+        "examples": [
+          4
+        ],
+        "minimum": 0,
+        "title": "Padding",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "joints",
+      "points",
+      "reference_length",
+      "min_score",
+      "longest_gap_s"
+    ],
+    "title": "KinematicsParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.kinematics outputs",
+    "type": "object",
+    "properties": {
+      "measures": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "For each row of `poses`: `track` first when `poses` has that column, the angle in degrees at the middle point of each joint, and the speed of each named point in pixels a second, raw and divided by the reference length at that row. Units: `start_ns`/`end_ns`, integer nanoseconds on the poses' clock; angles in degrees; speeds in px/s; normalized speeds without a unit. Resolution: The rows of `poses`, in their order. A point that is missing, or under `min_score`, gives NaN, never 0, and a speed across a row without the point, or across a step longer than `longest_gap_s`, is NaN."
+      },
+      "smoothness": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals",
+        "description": "For each span and each group with a row in it: the spectral arc length of each named point's speed profile in the span, at most 0, closer to 0 the smoother. Rows are labeled by the span and carry `track` first when `poses` has that column. Units: `start_ns`/`end_ns`, integer nanoseconds on the spans' clock; smoothness without a unit. Resolution: One row per span and group. A span with fewer than two speeds of a point, or with a NaN speed between them, has NaN."
+      }
+    },
+    "required": [
+      "measures",
+      "smoothness"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Start Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "End Ns",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "properties": {
+              "dtype": {
+                "type": "string"
+              },
+              "shape": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dtype",
+              "shape",
+              "values"
+            ],
+            "title": "Label",
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "properties": {
+                  "dtype": {
+                    "type": "string"
+                  },
+                  "shape": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "values": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "dtype",
+                  "shape",
+                  "values"
+                ],
+                "type": [
+                  "array",
+                  "object"
+                ],
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "inputs_agree",
+      "ports": [
+        "poses",
+        "spans"
+      ],
+      "property": "clock_id"
+    }
+  ],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.kinematics/numpy: 41 packages",
+        "verified": {
+          "date": "2026-12-28",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "companions": [],
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.Kinematics",
+    "function": "video.kinematics"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null,
+  "default_model_why": null
+}
