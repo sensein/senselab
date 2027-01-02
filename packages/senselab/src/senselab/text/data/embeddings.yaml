@@ -1,0 +1,6 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# The tokens of the windows of one text that the `transformers` backend of `text.embeddings` puts in one forward pass.
+tokens_per_pass: 32768
+# The most tokens of a model whose card states less than its repository's files do.
+longest_window:
+  google/embeddinggemma-2: 8192

@@ -36,6 +36,14 @@ ABOUT: dict[str, About] = {
             '`backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). '
             "Every query holds the whole text, so time and memory grow with its length and with `max_items`; long "
             "texts are not measured.",
+            "The `gliner` backend finds no organizations or health conditions, and it is not asked for ages, so an "
+            "age over 89 is not found as one. A span of more than 12 words and punctuation marks, such as a long "
+            "web address, is not found. It reads a long text in overlapping windows of the model's own length.",
+            "`gliner` refuses a `profile` with a category outside the packaged one's, or with none that it finds. It "
+            "takes no guidance from it.",
+            "The accuracy of the `gliner` backend is not evaluated.",
+            "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one "
+            'character. To cut your own text by them, first use `unicodedata.normalize("NFC", text)`.',
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
@@ -45,7 +53,48 @@ ABOUT: dict[str, About] = {
                 "the code of its own repository at the pinned commit."
             ),
             "clairic-flash": "Cloudflare's Clairic Flash (9B), asked the same way, in less memory.",
+            "gliner": (
+                "NVIDIA's GLiNER PII model (`nvidia/gliner-PII`), asked the HIPAA-18 labels of 1.x, on a CPU or an "
+                "NVIDIA GPU. Its license sets conditions on use, so a run refuses it until you accept it."
+            ),
         },
+    ),
+    "text.pii_patterns": About(
+        questions=("private-information",),
+        inputs={
+            "text": "The text to search, such as the text of a transcript.",
+        },
+        outputs={
+            "spans": Output(
+                measures="The stretches of a text that have the form of a contact detail, an identifying number, a "
+                "numeric date or an age over 89, each with its category and a score. Names and places are not among "
+                "them.",
+                units="Character offsets into the text; the categories CONTACT, DATE_TIME and ID.",
+                resolution="Character-exact.",
+            )
+        },
+        use="Marking, on any computer and with no model, the details that have a fixed form, beside what "
+        "`text.pii_spans` finds.",
+        limits=(
+            "It does not find names, places, organizations, health conditions or other identifying details, dates in "
+            "words or years, ZIP codes, card numbers, or bare ten-digit numbers. It is never enough alone to make a "
+            "text safe to share.",
+            "It finds e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, such "
+            "as 617-555-0142, US social security numbers written 123-45-6789 or 123 45 6789, dates written 4/5/1971 or "
+            "1971-04-05, and a number after a label such as `MRN` or `account number`, over all its groups of digits. "
+            "IPv6 addresses, other telephone forms, other labels, and other numbers without a label are not found.",
+            "It finds ages over 89 only in these phrasings: `94 years old`, `94 years of age`, `94 yrs old`, `94 y/o`, "
+            "`aged 94`, `turned 94`, `I am 94` and `she is 94`, `over 94`, `in her late nineties`, and the same with "
+            "the number in words. Another phrasing, such as `94 last May`, is not found.",
+            "The labels and the age phrases are English.",
+            "Its spans are of the type and categories of those of `text.pii_spans`, so `audio.redact` takes either. "
+            "No tool joins two such results: to mask a recording by both, give `audio.redact` one of them, then give "
+            "its masked audio to `audio.redact` again with the other.",
+            "Its accuracy is not evaluated.",
+            "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one "
+            'character. To cut your own text by them, first use `unicodedata.normalize("NFC", text)`.',
+        ),
+        backends={"patterns": "Regular expressions, on any computer, with no model."},
     ),
     "labels.membership": About(
         questions=("emotion-and-affect", "recording-quality"),
@@ -243,6 +292,102 @@ ABOUT: dict[str, About] = {
             "A model whose labels do not exclude each other is refused.",
         ),
         backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
+    ),
+    "text.embeddings": About(
+        questions=("what-was-said",),
+        inputs={
+            "text": "The text to embed, such as an utterance or a turn.",
+        },
+        outputs={
+            "embedding": Output(
+                measures="A vector that places one text in the model's space: texts with similar meaning are close.",
+                units="None; of length 1 when the model or `normalize=True` says so, else as pooled. Compare two by "
+                "cosine similarity, as `audio.speaker_similarity` does.",
+                resolution="One vector per text.",
+            ),
+            "tokens": Output(
+                measures="One vector per token of the text, from the model's last layer, when `pool` is `none`.",
+                units="None; as the model gives them unless `normalize=True`.",
+                resolution="One row per token, the special tokens the model adds included. A text read in windows "
+                "gives the rows of each window in turn, so shared tokens appear twice. Rows carry no token text or "
+                "position.",
+            ),
+        },
+        use="Comparing, grouping or searching texts by meaning, and features for models of behavior.",
+        limits=(
+            "Accuracy is not evaluated.",
+            "`pool` and `normalize`, when not given, are what the model's repository states, and a model that states "
+            "none that this tool has is refused until they are given.",
+            "Scores named here are from the MTEB leaderboard (https://huggingface.co/spaces/mteb/leaderboard, "
+            "2027-01-02), English v2 and then multilingual v2. They are for written text, not transcribed talk.",
+            "google/embeddinggemma-2 (67.5, 60.5) is multilingual, means its tokens, normalizes, and takes 8192 tokens "
+            "at once. Its authors advise an `instruction`: `task: sentence similarity | query: ` to compare texts, "
+            "`task: search result | query: ` for search queries, `title: none | text: ` for the documents searched. "
+            "Its authors describe its training data only broadly, so its sources are unknown. Its card says "
+            "deployments must follow the Gemma Prohibited Use Policy "
+            "(https://ai.google.dev/gemma/prohibited_use_policy).",
+            "ibm-granite/granite-embedding-small-english-r2 (61.1), the smallest openly licensed one, is for English, "
+            "for computers with little memory. It pools the first token, does not normalize, takes 8192 tokens, and "
+            "asks no instruction.",
+            "Qwen/Qwen3-Embedding-0.6B (70.5, 64.3) is multilingual, pools the last token, normalizes, and takes 32768 "
+            "tokens. Its authors advise an `instruction` before search queries only: `Instruct: Given a web search "
+            "query, retrieve relevant passages that answer the query`, a line break, and `Query:`. Its paper lists "
+            "MS MARCO, whose terms allow non-commercial research only, among the training data.",
+            "microsoft/harrier-oss-v1-270m (67.7, 66.5) is multilingual, pools the last token, normalizes, and takes "
+            "32768 tokens. Its authors say queries need an `instruction`: `Instruct: ` and the task in one sentence, a "
+            "line break, and `Query: `; documents need nothing. The leaderboard lists MS MARCO "
+            "among its training data.",
+            "sentence-transformers/all-MiniLM-L6-v2 (59.0) is for English, takes 256 tokens and normalizes its mean "
+            "over the tokens. Its card names MS MARCO among the training data.",
+            "Vectors made with and without an `instruction`, or with different ones, are not to be compared. A text "
+            "read in windows holds the instruction in the first only.",
+            "A longer text is embedded in windows, whose vectors are averaged by their token counts; "
+            '`sentence-transformers` cuts it instead, as `long_text="truncate"` does.',
+            "Only the last layer is given.",
+            "A blank text has no vector.",
+        ),
+        backends={"transformers": "Hugging Face encoders, on a CPU or a GPU, loaded through transformers."},
+    ),
+    "text.syntax": About(
+        questions=("what-was-said",),
+        inputs={
+            "text": "English text to measure, such as the text of one turn; run it once per turn.",
+        },
+        outputs={
+            "measures": Output(
+                measures="One row for the text: `words` and `sentences`, `mean_words_per_sentence`, a count of the "
+                "tokens of each universal part of speech (`pos_*`, punctuation and symbols included), `clauses` and "
+                "`clauses_per_sentence`, and `mattr`, the moving-average type-token ratio over `mattr_window` words, "
+                "with `mattr_too_short`. Punctuation and symbols are not words, and a contraction counts as the parts "
+                "the parser splits it into, such as `do` and `n't` for `don't`.",
+                units="Counts, means, and `mattr` as a fraction",
+                resolution="One row for the whole text given.",
+            )
+        },
+        use="Describing the length, parts of speech, clause structure, and word variety of a text or of each turn.",
+        limits=(
+            "Its accuracy is not evaluated.",
+            "Only English (`en`) is supported; the language is given, never guessed.",
+            "The two backends are different parsers and give different counts: one analysis must stay with one of "
+            "them.",
+            "A clause is each sentence, plus each word whose Universal Dependencies relation is in `clause_deps` "
+            "(by default `acl`, `advcl`, `ccomp`, `conj`, `csubj`, and `parataxis`, with their subtypes). A `conj` "
+            "counts only when it is a verb or has its own subject, so `cats and dogs` adds no clause, and `xcomp` is "
+            "not counted, so `I want to go` is one clause. The clauses follow the parser: finite and non-finite ones "
+            "count alike.",
+            "A text without punctuation, as a recognizer may give it, is in practice read as one sentence, so "
+            "`sentences` is 1 and the means and `clauses_per_sentence` are those of the whole text.",
+            "With `stanza`, memory grows steeply with the length of a sentence: 5,000 words without punctuation need "
+            "several times the memory of the same words in sentences.",
+            "`spacy` parses at most 1,000,000 characters: a longer text is a fault of its item, never cut.",
+            "A text with fewer than `mattr_window` words has no `mattr` (NaN, with `mattr_too_short` 1).",
+        ),
+        backends={
+            "spacy": "spaCy's small English pipeline (`en_core_web_sm`, MIT), on the CPU. The default.",
+            "stanza": "Stanza's English parser, on a CPU or an NVIDIA GPU. Parts of the data it was trained on are "
+            "for non-commercial use only.",
+        },
+        example=CODE_EXAMPLES["text.syntax"],
     ),
     "text.valence": About(
         questions=("emotion-and-affect",),

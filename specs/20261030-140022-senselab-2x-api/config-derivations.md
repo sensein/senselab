@@ -3019,7 +3019,7 @@ number is that of the frame read 960 pixels wide, or as it is when narrower, the
 Two of the three Haar boxes on the first file are parts of a coat; those of the video were not looked at one by one.
 The seven of YuNet in the video's first frame at 1920 are the seven faces. MediaPipe's is the model for near faces inside
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
-has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
+has non-commercial terms, for which it was refused until #1371: a refusal is seen, a count of 0 for three people is not.
 
 The default since #866 is Metrika's detector, see `face_boxes_metrika.yaml`. MediaPipe's full-range model, the default
 before it (`face_boxes_mediapipe.yaml`), counts at its packaged settings 1, 3, 0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
@@ -5120,7 +5120,8 @@ Every term below was read at its source on 2027-01-02. A data set whose terms we
   archive copy is linked. MS-Celeb-1M, withdrawn, is linked in the same way.
 - **LDC.** Nonmembers and nonprofit members may use its corpora for noncommercial work only; for-profit members may use them
   commercially. NVIDIA does not say which it is, so its models are `restricted` with that note. Authors who state that they
-  hold a commercial license for a corpus make it not restricted for their model, and the entry says so.
+  hold a commercial license for a corpus make it not restricted for their model, and the entry says so: spaCy's `meta.json`
+  says this of OntoNotes 5.
 - **Labels and recordings.** AudioSet, AVA, and Open Images are open by the license of their labels; the note says that the
   sound or the pictures belong to others.
 - **Unknown** is also a card that tells hours or kinds of data and names no set.
@@ -5932,3 +5933,23 @@ CPU and 1.9 GB with the GPU, the same for 100 and 1000 frames.
 Equality with EmotiEffLib 1.1.1 (job 35288241): its torch engine on the crops of the boxes that the backend reported,
 on 30 public NASA portraits (`face_people.yaml`), gave the same top emotion on all 30. The largest difference of a
 probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
+
+## packages/senselab/src/senselab/data/device_memory/pii_spans_gliner.yaml
+
+### device_memory_bytes
+
+2498 MiB, 2619342848 bytes: the most `nvidia-smi` showed on an A100 for `nvidia/gliner-PII` in float32 over texts of up to 5,600 tokens, read in windows of 384, one window at a time. A card with less is refused at placement.
+
+## packages/senselab/src/senselab/text/data/embeddings.yaml
+
+### tokens_per_pass
+
+32768: one window of the longest model in the catalogue (Qwen3-Embedding-0.6B, 32768 positions). A
+causal model pads a batch of unequal windows with a square mask over the window length, so two windows of 32768 tokens
+would hold a mask of 2 x 32768 x 32768 values before any hidden state. Models with short windows still batch (four of
+8192, or the 32 of `windows_per_pass`).
+
+### longest_window
+
+`google/embeddinggemma-2: 8192`: its card gives one context of 8192 tokens for every input, and no file of the
+repository states it (`text_config.max_position_embeddings` is 262144, the tokenizer sets no limit).

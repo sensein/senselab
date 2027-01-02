@@ -43,6 +43,7 @@ UNKNOWN = {
     "drivendata/pasketti-phonetic",
     "facebook/sam3",
     "py-feat/retinaface_r34",
+    "nvidia/gliner-PII",
 }
 REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [
     (name, "unknown") for name in sorted(UNKNOWN)

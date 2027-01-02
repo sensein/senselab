@@ -19,6 +19,13 @@ TEXT_CLASSIFY_MODELS = (
     "cardiffnlp/twitter-roberta-base-sentiment-latest",
     "j-hartmann/emotion-english-distilroberta-base",
 )
+TEXT_EMBEDDINGS_MODELS = (
+    "google/embeddinggemma-2",
+    "ibm-granite/granite-embedding-small-english-r2",
+    "sentence-transformers/all-MiniLM-L6-v2",
+    "Qwen/Qwen3-Embedding-0.6B",
+    "microsoft/harrier-oss-v1-270m",
+)
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 AFFECT_MODEL = "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"
 VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-256")
@@ -62,6 +69,11 @@ QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
 CLAIRIC_MODELS = ("Cloudflare/clairic", "Cloudflare/clairic-flash")
 CLEF_MODELS = ("Cloudflare/clef", "Cloudflare/clef-flash")
 ROLE_MODELS = ("AlexXu811/whisper-child-adult", "coml/VTC-2")
+SYNTAX_MODELS = (
+    "https://github.com/explosion/spacy-models/releases/download/"
+    "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+    "stanfordnlp/stanza-en",
+)
 SPEECH_PROBABILITY_MODEL = (
     "https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/"
     "src/silero_vad/data/silero_vad.onnx"
@@ -95,13 +107,16 @@ SOURCES = (
     "dl.fbaipublicfiles.com",
     "drivendata",
     "facebook",
+    "github.com",
     "google",
+    "ibm-granite",
     "j-hartmann",
     "jh4574",
     "litert-community",
     "maai-kyoto",
     "meta-models",
     "metrika-labs",
+    "microsoft",
     "nvidia",
     "nyralabs",
     "openai",
@@ -109,7 +124,9 @@ SOURCES = (
     "py-feat",
     "pyannote",
     "raw.githubusercontent.com",
+    "sentence-transformers",
     "speechbrain",
+    "stanfordnlp",
     "superb",
     "www.kaggle.com",
 )
@@ -137,6 +154,8 @@ def test_packaged_catalogue_loads() -> None:
             PEOPLE_MODEL,
             AFFECT_MODEL,
         )
+        + SYNTAX_MODELS
+        + TEXT_EMBEDDINGS_MODELS
         + FACE_MODELS
         + POSE_MODELS
         + NEMO_MODELS
@@ -147,7 +166,7 @@ def test_packaged_catalogue_loads() -> None:
         + CLEF_MODELS
         + ALIGN_MODELS
         + ROLE_MODELS
-        + (ACTIVE_SPEAKER_MODEL, SPEECH_PROBABILITY_MODEL)
+        + (ACTIVE_SPEAKER_MODEL, SPEECH_PROBABILITY_MODEL, "nvidia/gliner-PII")
     )
     for task in ("audio.speech_to_text", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
@@ -168,6 +187,9 @@ def test_packaged_catalogue_loads() -> None:
         assert catalogue.entry(model).tasks == ("audio.classify",)
     assert catalogue.default("audio.classify").id == CLASSIFY_MODELS[0]
     assert catalogue.default("text.classify").id == TEXT_CLASSIFY_MODELS[0]
+    assert catalogue.default("text.embeddings").id == TEXT_EMBEDDINGS_MODELS[0]
+    for model in TEXT_EMBEDDINGS_MODELS:
+        assert catalogue.entry(model).license.commercial_use == "yes"
     assert [catalogue.entry(m).license.commercial_use for m in TEXT_CLASSIFY_MODELS] == ["yes", "unknown"]
     assert catalogue.entry(ENHANCE_MODEL).license.commercial_use == "yes"
     assert catalogue.default("audio.enhance").id == FRCRN_MODEL
@@ -193,6 +215,8 @@ def test_packaged_catalogue_loads() -> None:
     assert [catalogue.entry(m).license.commercial_use for m in ROLE_MODELS] == ["yes", "no"]
     assert catalogue.default("video.active_speaker").id == ACTIVE_SPEAKER_MODEL
     assert catalogue.entry(ACTIVE_SPEAKER_MODEL).license.expression == "MIT"
+    assert catalogue.default("text.syntax").id == SYNTAX_MODELS[0]
+    assert catalogue.entry(SYNTAX_MODELS[0]).license.commercial_use == "yes"
     assert catalogue.sources() == SOURCES
 
 

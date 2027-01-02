@@ -221,7 +221,8 @@ the tool:
 The **training data** of a model never refuses it. What is known of it stands beside the license in the list of a tool's
 models, on the pages, in `sl.describe`, and in the record of a run, in one of four words:
 
-- `open`: every data set named may be used for any purpose, by its stated terms.
+- `open`: every data set named may be used for any purpose, by its stated terms or by a license that the authors of the
+  model state they hold.
 - `restricted`: at least one data set does not allow that, such as one for research only. Its terms and their address
   follow.
 - `partly known`: some data is named, or named without terms. What is missing follows.

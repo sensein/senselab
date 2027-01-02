@@ -256,6 +256,113 @@ entries:
     - {name: ISEAR, terms: CC BY-NC-SA 3.0, link: https://www.unige.ch/cisa/research/materials-and-online-research/research-material/}
     source: https://huggingface.co/j-hartmann/emotion-english-distilroberta-base
     verified: {date: 2027-01-02, how: read}
+- id: google/embeddinggemma-2  # languages: the card says more than 140
+  name: EmbeddingGemma2
+  gives: a vector of 768 numbers for a text, or one for each token
+  revision: f9972ac22e696a105c482202646979e33e4b5a1e
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: [text.embeddings]
+  why_default:
+    text.embeddings:
+      why: Apache-2.0 and no sign-up; 67.5 English v2 and 60.5 multilingual v2 on the MTEB leaderboard (https://huggingface.co/spaces/mteb/leaderboard, 2027-01-02, written text). Its authors describe the training data only broadly, so its sources are unknown, and say deployments must follow the Gemma Prohibited Use Policy. senselab has not evaluated it.
+  license:
+    expression: Apache-2.0
+    source: google/embeddinggemma-2 README.md at f9972ac22e696a105c482202646979e33e4b5a1e
+    verified: {date: 2027-01-02, how: hf-card}
+    gated: false
+  training_data:
+    known: unknown
+    note: The card tells kinds of data, such as web documents, and names no data set.
+    source: https://huggingface.co/google/embeddinggemma-2/raw/f9972ac22e696a105c482202646979e33e4b5a1e/README.md
+    verified: {date: 2027-01-02, how: read}
+- id: ibm-granite/granite-embedding-small-english-r2
+  name: GraniteEmbeddingSmallR2
+  gives: a vector of 384 numbers for a text, or one for each token
+  revision: 2ab6fa8ea2d674564defd37171ae19079b864b33
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  unused: [pytorch_model.bin]
+  default_for: []
+  languages: [en]
+  license:
+    expression: Apache-2.0
+    source: ibm-granite/granite-embedding-small-english-r2 README.md at 2ab6fa8ea2d674564defd37171ae19079b864b33
+    verified: {date: 2027-01-02, how: hf-card}
+    gated: false
+  training_data:
+    known: partly
+    datasets: [GneissWeb, Wikipedia, BookCorpus, StackExchange, PubMed, CodePile]
+    note: "These trained the encoder (https://arxiv.org/html/2508.21085); the terms of BookCorpus were not read. The card describes the rest without names: pairs from the web, public pairs with a permissive license, IBM's own, and synthetic ones. It says that MS MARCO was not used."
+    source: https://huggingface.co/ibm-granite/granite-embedding-small-english-r2/raw/2ab6fa8ea2d674564defd37171ae19079b864b33/README.md
+    verified: {date: 2027-01-02, how: read}
+- id: sentence-transformers/all-MiniLM-L6-v2
+  name: AllMiniLML6V2
+  gives: a vector of 384 numbers for a text, or one for each token
+  revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  unused: [onnx/*, openvino/*, pytorch_model.bin, rust_model*, tf_model.h5]
+  default_for: []
+  languages: [en]
+  license:
+    expression: Apache-2.0
+    source: sentence-transformers/all-MiniLM-L6-v2 README.md at 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+    verified: {date: 2027-01-01, how: hf-card}
+    gated: false
+  training_data:
+    known: restricted
+    datasets: [Reddit, S2ORC, WikiAnswers, PAQ, Stack Exchange, MS MARCO, GOOAQ, Yahoo Answers, CodeSearchNet, COCO, SPECTER, SearchQA, ELI5, Flickr30k, SNLI, MultiNLI]
+    restricted:
+    - {name: MS MARCO, terms: non-commercial research only, link: https://microsoft.github.io/msmarco/}
+    note: The terms of the other data sets were not read.
+    source: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/raw/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/README.md
+    verified: {date: 2027-01-02, how: read}
+- id: Qwen/Qwen3-Embedding-0.6B  # languages: the card says more than 100
+  name: Qwen3Embedding0_6B
+  gives: a vector of 1024 numbers for a text, or one for each token
+  revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Qwen/Qwen3-Embedding-0.6B README.md at 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+    verified: {date: 2027-01-02, how: hf-card}
+    gated: false
+  training_data:
+    known: restricted
+    datasets: [MS MARCO, NQ, HotpotQA, NLI, DuReader, T2Ranking, SimCLUE, MIRACL, MLDR, Mr.TyDi, Multi-CPR, CodeSearchNet, synthetic pairs]
+    restricted:
+    - {name: MS MARCO, terms: non-commercial research only, link: https://microsoft.github.io/msmarco/}
+    note: The paper names them for the whole series (Table 6) and says that there are more. Their terms were not read, and the data of Qwen3, which the model was built on, is unknown.
+    source: https://arxiv.org/html/2506.05176
+    verified: {date: 2027-01-02, how: read}
+- id: microsoft/harrier-oss-v1-270m  # languages: the card lists many
+  name: Harrier270M
+  gives: a vector of 640 numbers for a text, or one for each token
+  revision: 31de22b673913c7d658c0f03f792d77c2dcf8ebd
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: MIT
+    source: microsoft/harrier-oss-v1-270m README.md at 31de22b673913c7d658c0f03f792d77c2dcf8ebd
+    verified: {date: 2027-01-02, how: hf-card}
+    gated: false
+  training_data:
+    known: restricted
+    datasets: [MS MARCO, NQ, HotpotQA, FEVER, MIRACL, Mr.TyDi, CodeSearchNet, Quora, synthetic data]
+    restricted:
+    - {name: MS MARCO, terms: non-commercial research only, link: https://microsoft.github.io/msmarco/}
+    note: The card names no data set. These are from the model's entry in the registry of the MTEB leaderboard, which names about 40 more; their terms were not read.
+    source: https://github.com/embeddings-benchmark/mteb/blob/main/mteb/models/model_implementations/harrier_models.py
+    verified: {date: 2027-01-02, how: read}
 - id: jh4574/yamnet
   name: YAMNet
   gives: scores of 521 sound labels of AudioSet
@@ -592,6 +699,69 @@ entries:
   training_data:
     known: unknown
     source: https://huggingface.co/Cloudflare/clairic-flash/raw/36ad68b999560f56b57ef16a22180f8cb83c6d77/README.md
+    verified: {date: 2027-01-02, how: read}
+- id: nvidia/gliner-PII
+  name: GLiNERPII
+  gives: names, places, dates, contact details, and identifying numbers marked by a small PII model (0.6B)
+  revision: bd23e8ef4425fd04e34c5204ab49ffaa706eae79
+  tasks: [text.pii_spans]
+  backends: [gliner]
+  stacks: [gliner]
+  default_for: []
+  languages: [en]
+  license:
+    expression: LicenseRef-NVIDIA-Open-Model-License
+    source: nvidia/gliner-PII README.md at bd23e8ef4425fd04e34c5204ab49ffaa706eae79 (license_name nvidia-open-model-license), and the NVIDIA Open Model License Agreement of 2025-10-24 at https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+    verified: {date: 2027-01-01, how: manual}
+    gated: false
+  training_data:
+    known: partly
+    datasets: [Nemotron-PII, pile-mistral-v0.1]
+    note: Nemotron-PII is synthetic, under CC BY 4.0. The model was built on GLiNER large v2.1, whose card names pile-mistral-v0.1, without terms for its texts.
+    source: https://huggingface.co/nvidia/gliner-PII/raw/bd23e8ef4425fd04e34c5204ab49ffaa706eae79/README.md
+    verified: {date: 2027-01-02, how: read}
+- id: https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+  name: SpacyEnglish
+  gives: words of English text with their parts of speech and dependency relations, and sentence boundaries
+  revision: 1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
+  tasks: [text.syntax]
+  backends: [spacy]
+  stacks: [spacy]
+  default_for: [text.syntax]
+  why_default:
+    text.syntax:
+      why: Its license is MIT, it needs no sign-up, and it runs on a CPU; the other model here, Stanza's, can use a GPU, and parts of its training data are for non-commercial use only.
+  license:
+    expression: MIT
+    source: LICENSE and meta.json inside en_core_web_sm-3.8.0-py3-none-any.whl (release en_core_web_sm-3.8.0 of explosion/spacy-models). It names its sources OntoNotes 5 (commercial, licensed by Explosion), the ClearNLP dependency conversion (cited, no code packaged) and WordNet 3.0 (WordNet 3.0 License)
+    verified: {date: 2027-01-02, how: manual}
+    gated: false
+  training_data:
+    known: open
+    datasets: [OntoNotes 5, ClearNLP conversion, WordNet 3.0]
+    note: OntoNotes 5 is sold by LDC. The authors of the model state that they hold a commercial license for it, so it does not bind the use of the model.
+    source: https://raw.githubusercontent.com/explosion/spacy-models/master/meta/en_core_web_sm-3.8.0.json
+    verified: {date: 2027-01-02, how: read}
+- id: stanfordnlp/stanza-en
+  name: StanzaEnglish
+  gives: words of English text with their parts of speech, lemmas, and dependency relations
+  revision: 3485d1dd01841c4cace1834d8078395a6f5e4520
+  tasks: [text.syntax]
+  backends: [stanza]
+  stacks: [stanza]
+  unused: [models/default.zip, models/constituency/*, models/coref/*, models/ner/*, models/sentiment/*, models/*/atis*, models/*/craft*, models/*/eslspok*, models/*/ewt*, models/*/genia*, models/*/gum*, models/*/lines*, models/*/mimic*, models/*/partut*, models/*/pubmed*, models/*/combined_electra-large.pt, models/depparse/combined_nocharlm.pt, models/lemma/combined_charlm.pt, models/pos/combined_nocharlm.pt, models/pretrain/biomed.pt, models/pretrain/fasttextcrawl.pt, models/pretrain/glove.pt]
+  license:
+    expression: Apache-2.0
+    source: stanfordnlp/stanza-en README.md at 3485d1dd01841c4cace1834d8078395a6f5e4520 (license apache-2.0; the repository ships no license file)
+    verified: {date: 2027-01-01, how: hf-card}
+    gated: false
+  training_data:
+    known: restricted
+    datasets: [UD EWT, UD GUM, UD GUMReddit, UD PUD, UD Pronouns, CoNLL 2017 word vectors]
+    restricted:
+    - {name: UD GUM, terms: CC BY-NC-SA 4.0, link: https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/master/LICENSE.txt}
+    - {name: the word vectors of the CoNLL 2017 shared task, terms: CC BY-NC-SA 4.0, link: http://hdl.handle.net/11234/1-1989}
+    source: https://stanfordnlp.github.io/stanza/combined_models.html
     verified: {date: 2027-01-02, how: read}
 - id: Cloudflare/clef  # languages: not stated on the card
   name: Clef
