@@ -11,7 +11,7 @@ from senselab.text.tasks.classify.api import OverlapTokens, check_overlap_of_win
 
 
 class TextEmbeddingsParams(TaskParams):
-    """Params of `text.embeddings`: how tokens are pooled, whether vectors are normalized, and long texts."""
+    """Params of `text.embeddings`: pooling, normalization, the instruction before a text, and long texts."""
 
     pool: Literal["mean", "cls", "last", "none"] | None = Field(
         default=None,
@@ -29,6 +29,14 @@ class TextEmbeddingsParams(TaskParams):
             "states it, and off for `none`, the token vectors as the model gives them."
         ),
         examples=[False],
+    )
+    instruction: str | None = Field(
+        default=None,
+        description=(
+            "Text put before each input, as some models advise, such as a task prefix. Vectors made with and without "
+            "one, or with different ones, are not to be compared. A text read in windows holds it in the first only."
+        ),
+        examples=["task: sentence similarity | query: "],
     )
     long_text: Literal["window", "truncate"] = Field(
         default="window",

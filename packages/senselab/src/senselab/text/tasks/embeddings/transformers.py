@@ -44,10 +44,15 @@ WORKER_MODULE = "senselab.text.tasks.embeddings.transformers"
 GRANITE_MODEL = "ibm-granite/granite-embedding-small-english-r2"
 MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 QWEN_MODEL = "Qwen/Qwen3-Embedding-0.6B"
+GEMMA_MODEL = "google/embeddinggemma-2"
+HARRIER_MODEL = "microsoft/harrier-oss-v1-270m"
 SETTINGS = "text/data/embeddings.yaml"
 """The packaged settings' path under `senselab`, as the backend's `data_sources` names it."""
-TOKENS_PER_PASS: int = load_yaml(resources.files("senselab").joinpath(SETTINGS), SETTINGS)["tokens_per_pass"]
+_SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS), SETTINGS)
+TOKENS_PER_PASS: int = _SETTINGS["tokens_per_pass"]
 """The tokens of the windows of one text that a forward pass takes, never fewer than one window."""
+LONGEST_WINDOW: dict[str, int] = _SETTINGS["longest_window"]
+"""The longest window of each model whose card states less than its repository's files do."""
 SENTENCE_SETTINGS = "sentence_bert_config.json"
 """The file of a sentence-transformers repository that holds the model's `max_seq_length`."""
 SENTENCE_MODULES = "modules.json"
@@ -128,7 +133,10 @@ class Encoder:
         if hasattr(model.config, "use_cache"):
             model.config.use_cache = False
         limit = token_limit(model, tokenizer)
-        positions = getattr(model.config, "max_position_embeddings", None)
+        text_config = model.config.get_text_config()
+        if hasattr(text_config, "use_cache"):
+            text_config.use_cache = False
+        positions = getattr(text_config, "max_position_embeddings", None)
         if positions is not None:
             limit = min(limit, int(positions))
         self.max_tokens = limit if max_seq_length is None else min(limit, max_seq_length)
@@ -150,7 +158,7 @@ class Encoder:
             found = cached_file(name, filename, revision=commit, _raise_exceptions_for_missing_entries=False)
             return None if found is None else json.loads(Path(found).read_text("utf-8"))
 
-        longest = (stated(SENTENCE_SETTINGS) or {}).get("max_seq_length")
+        longest = LONGEST_WINDOW.get(name, (stated(SENTENCE_SETTINGS) or {}).get("max_seq_length"))
         tokenizer = AutoTokenizer.from_pretrained(name, revision=commit)
         return cls(loaded, tokenizer, device, longest, own_settings(stated))
 
@@ -217,7 +225,7 @@ def _outputs(state: State, text: Any, params: TextEmbeddingsParams) -> dict[str,
     """Return the wire forms `embedding` and `tokens` of `text`; a blank text gives `Absent` in both."""
     if not text.content.strip():
         return {"embedding": BLANK, "tokens": BLANK}
-    windows = state.model.windows(text.content, params.overlap_tokens or 0)
+    windows = state.model.windows((params.instruction or "") + text.content, params.overlap_tokens or 0)
     if params.long_text == "truncate":
         windows = windows[:1]
     if params.pool == "none":
@@ -271,7 +279,8 @@ def _resolved(state: State, params: TextEmbeddingsParams) -> TextEmbeddingsParam
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"embedding": ..., "tokens": ...}}` per item, or its typed fault.
 
-    `params` holds the task's `pool`, `normalize`, `long_text` and `overlap_tokens` and the (empty) `backend_params`.
+    `params` holds the task's `pool`, `normalize`, `instruction`, `long_text` and `overlap_tokens` and the (empty)
+    `backend_params`.
 
     Raises:
         ValueError: on an unknown or invalid param, an overlap that leaves a window of the model no new token, or a

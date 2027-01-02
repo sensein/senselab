@@ -5915,3 +5915,8 @@ probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
 causal model pads a batch of unequal windows with a square mask over the window length, so two windows of 32768 tokens
 would hold a mask of 2 x 32768 x 32768 values before any hidden state. Models with short windows still batch (four of
 8192, or the 32 of `windows_per_pass`).
+
+### longest_window
+
+`google/embeddinggemma-2: 8192`: its card gives one context of 8192 tokens for every input, and no file of the
+repository states it (`text_config.max_position_embeddings` is 262144, the tokenizer sets no limit).

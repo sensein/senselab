@@ -20,9 +20,11 @@ TEXT_CLASSIFY_MODELS = (
     "j-hartmann/emotion-english-distilroberta-base",
 )
 TEXT_EMBEDDINGS_MODELS = (
+    "google/embeddinggemma-2",
     "ibm-granite/granite-embedding-small-english-r2",
     "sentence-transformers/all-MiniLM-L6-v2",
     "Qwen/Qwen3-Embedding-0.6B",
+    "microsoft/harrier-oss-v1-270m",
 )
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 AFFECT_MODEL = "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"
@@ -98,13 +100,14 @@ SOURCES = (
     "drivendata",
     "facebook",
     "google",
+    "ibm-granite",
     "j-hartmann",
     "jh4574",
     "litert-community",
-    "ibm-granite",
     "maai-kyoto",
     "meta-models",
     "metrika-labs",
+    "microsoft",
     "nvidia",
     "nyralabs",
     "openai",

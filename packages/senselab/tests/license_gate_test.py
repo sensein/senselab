@@ -41,6 +41,7 @@ EMOTIEFF = (
 UNKNOWN = {
     "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
     "Qwen/Qwen3-Embedding-0.6B",
+    "microsoft/harrier-oss-v1-270m",
     "Tau-J/RTMPose",
     "akhaliq/RetinaFace-R50",
     "j-hartmann/emotion-english-distilroberta-base",

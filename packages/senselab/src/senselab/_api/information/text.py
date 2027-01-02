@@ -269,17 +269,33 @@ ABOUT: dict[str, About] = {
             "Accuracy is not evaluated.",
             "`pool` and `normalize`, when not given, are what the model's repository states, and a model that states "
             "none that this tool has is refused until they are given.",
-            "ibm-granite/granite-embedding-small-english-r2 is for English. It pools the first token, does not "
-            "normalize, and takes 8192 tokens at once. Its authors report 61.1 on MTEB English v2 (its model card).",
-            "Qwen/Qwen3-Embedding-0.6B is multilingual. It pools the last token, normalizes, and takes 32768 tokens "
-            "at once. Its authors report 70.7 on MTEB English v2 (arXiv 2506.05176). Texts are embedded without an "
-            "instruction; its authors advise one for search queries. Its paper lists MS MARCO, whose terms are "
-            "non-commercial, among the training data, so it is refused until you accept it: "
+            "Scores named here are from the MTEB leaderboard (https://huggingface.co/spaces/mteb/leaderboard, "
+            "2027-01-02), English v2 and then multilingual v2. They are for written text, not transcribed talk.",
+            "google/embeddinggemma-2 (67.5, 60.5) is multilingual, means its tokens, normalizes, and takes 8192 tokens "
+            "at once. Its authors advise an `instruction`: `task: sentence similarity | query: ` to compare texts, "
+            "`task: search result | query: ` for search queries, `title: none | text: ` for the documents searched. "
+            "Its authors describe its training data only broadly, so its sources are unknown. Its card says "
+            "deployments must follow the Gemma Prohibited Use Policy "
+            "(https://ai.google.dev/gemma/prohibited_use_policy).",
+            "ibm-granite/granite-embedding-small-english-r2 (61.1), the smallest openly licensed one, is for English, "
+            "for computers with little memory. It pools the first token, does not normalize, takes 8192 tokens, and "
+            "asks no instruction.",
+            "Qwen/Qwen3-Embedding-0.6B (70.5, 64.3) is multilingual, pools the last token, normalizes, and takes 32768 "
+            "tokens. Its authors advise `Instruct: Given a web search query, retrieve relevant passages that answer "
+            "the query\\nQuery:` before search queries only. Its paper lists MS MARCO, whose terms are non-commercial, "
+            "among the training data, so it is refused until you accept it: "
             '`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"Qwen/Qwen3-Embedding-0.6B"})))`.',
-            "sentence-transformers/all-MiniLM-L6-v2 is for English, takes 256 tokens and normalizes its mean over the "
-            "tokens. Its card gives Apache-2.0 and names training data with non-commercial terms, so it is refused "
-            "until you accept it: "
+            "microsoft/harrier-oss-v1-270m (67.7, 66.5) is multilingual, pools the last token, normalizes, and takes "
+            "32768 tokens. Its authors say queries need `Instruct: <the task in one sentence>\\nQuery: ` before them, "
+            "and documents nothing. The leaderboard lists MS MARCO among its training data, so it is refused until you "
+            "accept it: "
+            '`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"microsoft/harrier-oss-v1-270m"})))`.',
+            "sentence-transformers/all-MiniLM-L6-v2 (59.0) is for English, takes 256 tokens and normalizes its mean "
+            "over the tokens. Its card names training data with non-commercial terms, so it is refused until you "
+            "accept it: "
             '`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))`.',
+            "Vectors made with and without an `instruction`, or with different ones, are not to be compared. A text "
+            "read in windows holds the instruction in the first only.",
             "A longer text is embedded in windows, whose vectors are averaged by their token counts; "
             '`sentence-transformers` cuts it instead, as `long_text="truncate"` does.',
             "Only the last layer is given.",

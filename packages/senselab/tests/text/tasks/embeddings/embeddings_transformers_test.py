@@ -212,6 +212,14 @@ def test_a_pass_holds_one_window_of_a_long_model_and_several_of_a_short_one(monk
 
 
 @pytest.mark.logic
+def test_an_instruction_is_read_before_the_text() -> None:
+    """The vector is that of the two joined; a blank text stays without one."""
+    state = _state()
+    assert numpy.array_equal(_vector(_run(state, "w2 w3", instruction="w1 ")), _vector(_run(state, "w1 w2 w3")))
+    assert _cause(_run(state, "  ", instruction="w1 "), "embedding") == "too-short"
+
+
+@pytest.mark.logic
 def test_a_model_that_states_none_is_refused_until_given() -> None:
     """Without the model's own `pool` or `normalize`, the call names what to give."""
     state = tf.State(tf.Encoder(tiny_model(), word_tokenizer(), "cpu"), "tiny:bert")
@@ -428,10 +436,10 @@ def test_the_worker_imports_no_sentence_transformers() -> None:
 
 @pytest.mark.contract
 def test_the_transformers_backend_is_declared_for_the_default_model_on_the_host() -> None:
-    """One host backend over the three models, batch invariant, in the `transformers` env."""
+    """One host backend over the five models, batch invariant, in the `transformers` env."""
     [spec] = REGISTRY.backends("text.embeddings")
     assert (spec.name, spec.env.kind, spec.worker) == ("transformers", "host", tf.WORKER_MODULE)
-    assert spec.models == (tf.GRANITE_MODEL, tf.MINILM_MODEL, tf.QWEN_MODEL) and spec.batch_invariant
+    assert spec.models[0] == tf.GEMMA_MODEL and len(spec.models) == 5 and spec.batch_invariant
     assert spec.precision == {"cuda": "float32/tf32-conv", "cpu": "float32"}
 
 

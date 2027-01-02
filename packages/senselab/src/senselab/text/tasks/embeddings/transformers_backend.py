@@ -4,7 +4,9 @@ from senselab_core.kernel.declare import backend
 
 from senselab.text.tasks.classify.transformers import SETTINGS_FILE
 from senselab.text.tasks.embeddings.transformers import (
+    GEMMA_MODEL,
     GRANITE_MODEL,
+    HARRIER_MODEL,
     MINILM_MODEL,
     QWEN_MODEL,
     SETTINGS,
@@ -15,7 +17,7 @@ from senselab.transformers_host import TRANSFORMERS_HOST
 
 @backend(
     task="text.embeddings",
-    models=(GRANITE_MODEL, MINILM_MODEL, QWEN_MODEL),
+    models=(GEMMA_MODEL, GRANITE_MODEL, MINILM_MODEL, QWEN_MODEL, HARRIER_MODEL),
     worker=WORKER_MODULE,
     data_sources=(SETTINGS_FILE, SETTINGS),
     **TRANSFORMERS_HOST,
