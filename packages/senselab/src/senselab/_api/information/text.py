@@ -200,6 +200,44 @@ ABOUT: dict[str, About] = {
         ),
         backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
     ),
+    "text.embeddings": About(
+        questions=("what-was-said",),
+        inputs={
+            "text": "The text to embed, such as an utterance or a turn.",
+        },
+        outputs={
+            "embedding": Output(
+                measures="A vector that places one text in the model's space: texts with similar meaning are close. "
+                "With the default model and params it is what `sentence-transformers` gives for a text of up to 256 "
+                "tokens.",
+                units="None; of length 1 unless `normalize=False`. Compare two by cosine similarity, as "
+                "`audio.speaker_similarity` does.",
+                resolution="One vector per text.",
+            ),
+            "tokens": Output(
+                measures="One vector per token of the text, from the model's last layer, when `pool` is `none`.",
+                units="None; as the model gives them unless `normalize=True`.",
+                resolution="One row per token, the special tokens the model adds included. A text read in windows "
+                "gives the rows of each window in turn, so shared tokens appear twice. Rows carry no token text or "
+                "position.",
+            ),
+        },
+        use="Comparing, grouping or searching texts by meaning, and features for models of behaviour.",
+        limits=(
+            "Accuracy is not evaluated.",
+            "The default model, sentence-transformers/all-MiniLM-L6-v2, was trained for English sentences and short "
+            "paragraphs. Its card gives Apache-2.0 and names training data with non-commercial terms, so it is refused "
+            "until you accept it: "
+            '`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))`.',
+            "The default model takes 256 tokens at once. A longer text is embedded in windows, whose vectors are "
+            "averaged by their token counts; `sentence-transformers` cuts it instead, as "
+            '`long_text="truncate"` does.',
+            "`pool` and `normalize` keep their defaults for every model; they are not read from another model's card.",
+            "Only the last layer is given.",
+            "A blank text has no vector.",
+        ),
+        backends={"transformers": "Hugging Face encoders, on a CPU or a GPU, loaded through transformers."},
+    ),
     "text.valence": About(
         questions=("emotion-and-affect",),
         inputs={

@@ -164,6 +164,23 @@ entries:
     source: j-hartmann/emotion-english-distilroberta-base README.md at 0e1cd914e3d46199ed785853e12b57304e04178b (states no license; the repository ships no license file)
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
+- id: sentence-transformers/all-MiniLM-L6-v2
+  revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  unused: [onnx/*, openvino/*, pytorch_model.bin, rust_model*, tf_model.h5]
+  default_for: [text.embeddings]
+  why_default:
+    text.embeddings:
+      why: Its card gives Apache-2.0 and it needs no sign-up, but its training data has non-commercial terms; no other model here does this task.
+  languages: [en]
+  license:
+    expression: Apache-2.0
+    source: sentence-transformers/all-MiniLM-L6-v2 README.md at 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+    verified: {date: 2027-01-01, how: hf-card}
+    gated: false
+  unclear: its card names among the training data MS MARCO, whose terms allow non-commercial research only (https://microsoft.github.io/msmarco/)
 - id: jh4574/yamnet
   revision: da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7
   tasks: [audio.classify]

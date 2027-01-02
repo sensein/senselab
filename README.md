@@ -93,7 +93,8 @@ the first release: use WSL 2 there.
   arousal, and dominance heard in a voice, window by window, in the whole recording or in spans you give. `text.classify` scores a text against a model's labels
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env), and
-  `text.valence` reduces sentiment scores to one signed number per span. `audio.enhance` returns speech with its noise suppressed in the
+  `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each text,
+  in the space of the model that produced it. `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its

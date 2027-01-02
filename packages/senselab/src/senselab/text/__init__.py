@@ -14,6 +14,7 @@ __all__ = [
     "Decide",
     "DialogueActs",
     "Disfluencies",
+    "Embeddings",
     "PiiSpans",
     "TurnMarkers",
     "Turns",
@@ -22,6 +23,7 @@ __all__ = [
     "decide",
     "dialogue_acts",
     "disfluencies",
+    "embeddings",
     "pii_spans",
     "turn_markers",
     "turns",
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
     Decide = _namespace.Decide
     DialogueActs = _namespace.DialogueActs
     Disfluencies = _namespace.Disfluencies
+    Embeddings = _namespace.Embeddings
     PiiSpans = _namespace.PiiSpans
     TurnMarkers = _namespace.TurnMarkers
     Turns = _namespace.Turns
@@ -43,6 +46,7 @@ if TYPE_CHECKING:
     decide = _namespace.decide
     dialogue_acts = _namespace.dialogue_acts
     disfluencies = _namespace.disfluencies
+    embeddings = _namespace.embeddings
     pii_spans = _namespace.pii_spans
     turn_markers = _namespace.turn_markers
     turns = _namespace.turns

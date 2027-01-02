@@ -157,6 +157,8 @@ import senselab.text.tasks.conversation.disfluencies
 import senselab.text.tasks.conversation.turn_markers
 import senselab.text.tasks.classify.api
 import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.embeddings.api
+import senselab.text.tasks.embeddings.transformers_backend
 import senselab.text.tasks.decide.api
 import senselab.text.tasks.decide.clef_backend
 import senselab.text.tasks.valence
@@ -12022,6 +12024,143 @@ class text:
             backend_params=backend_params,
         )(text)
 
+    class Embeddings(ConfiguredTask):
+        """Embed a text in the space of the model that produced it: one `Embedding` for the text, or a turn
+        given as it.
+
+        The configured, immutable task text.embeddings v1 (transform): text -> embedding, tokens.
+        `help(senselab.text.embeddings)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.embeddings"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            pool: Literal["mean", "cls", "none"] = "mean",
+            normalize: bool | None = None,
+            long_text: Literal["window", "truncate"] = "window",
+            overlap_tokens: int | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "pool": pool,
+                    "normalize": normalize,
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            pool: Literal["mean", "cls", "none"] = UNSET,
+            normalize: bool | None = UNSET,
+            long_text: Literal["window", "truncate"] = UNSET,
+            overlap_tokens: int | None = UNSET,
+        ) -> "text.Embeddings":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "pool": pool,
+                    "normalize": normalize,
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                },
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.embeddings")
+    def embeddings(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        pool: Literal["mean", "cls", "none"] = "mean",
+        normalize: bool | None = None,
+        long_text: Literal["window", "truncate"] = "window",
+        overlap_tokens: int | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Embed a text in the space of the model that produced it: one `Embedding` for the text, or a turn
+        given as it.
+
+        Limits:
+            - Accuracy is not evaluated.
+            - The default model, sentence-transformers/all-MiniLM-L6-v2, was trained for English sentences
+              and short paragraphs. Its card gives Apache-2.0 and names training data with non-commercial
+              terms, so it is refused until you accept it:
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))`.
+            - The default model takes 256 tokens at once. A longer text is embedded in windows, whose
+              vectors are averaged by their token counts; `sentence-transformers` cuts it instead, as
+              `long_text="truncate"` does.
+            - `pool` and `normalize` keep their defaults for every model; they are not read from another
+              model's card.
+            - Only the last layer is given.
+            - A blank text has no vector.
+
+        Args:
+            text: The text to embed, such as an utterance or a turn.
+
+        Outputs:
+            embedding: A vector that places one text in the model's space: texts with similar meaning are
+                close. With the default model and params it is what `sentence-transformers` gives for a text
+                of up to 256 tokens.
+            tokens: One vector per token of the text, from the model's last layer, when `pool` is `none`.
+
+        `senselab.describe("text.embeddings")` has every setting, with its default and range.
+
+        Run `text.Embeddings` on the inputs: exactly `text.Embeddings(model, **params)(...)`.
+        """
+        return _text_Embeddings(
+            model,
+            pool=pool,
+            normalize=normalize,
+            long_text=long_text,
+            overlap_tokens=overlap_tokens,
+            backend_params=backend_params,
+        )(text)
+
     class Decide(ConfiguredTask):
         """Answer typed questions about a text, or about several named texts, with a probability for each
         answer.
@@ -15217,6 +15356,7 @@ _text_Classify = text.Classify
 _text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
+_text_Embeddings = text.Embeddings
 _text_PiiSpans = text.PiiSpans
 _text_TurnMarkers = text.TurnMarkers
 _text_Turns = text.Turns

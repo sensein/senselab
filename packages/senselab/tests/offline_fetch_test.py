@@ -53,6 +53,15 @@ READ_BY = {
     rtmw.MODEL_ID: (rtmw.MODEL_FILE,),
     "AlexXu811/whisper-child-adult": (CHECKPOINT,),
     "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes": ("config.json", "model.safetensors"),
+    "sentence-transformers/all-MiniLM-L6-v2": (
+        "config.json",
+        "model.safetensors",
+        "sentence_bert_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "vocab.txt",
+    ),
 }
 """What the worker of each model with files left out reads of it."""
 

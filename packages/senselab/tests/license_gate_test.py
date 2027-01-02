@@ -52,6 +52,7 @@ UNKNOWN = {
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
     "py-feat/retinaface_r34",
+    "sentence-transformers/all-MiniLM-L6-v2",
     "speechbrain/sepformer-wham16k-enhancement",
     "superb/wav2vec2-base-superb-er",
 }
@@ -63,6 +64,7 @@ DEFAULTS = {
     "audio.scene_quality",
     "audio.turn_taking",
     "audio.vocal_affect",
+    "text.embeddings",
     "video.face_embeddings",
     "video.facial_affect",
     "video.track_people",
