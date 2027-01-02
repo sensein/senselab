@@ -61,7 +61,7 @@ class TextEmbeddings:
     `mean` and `cls` give one vector in `embedding` and `tokens` is `Absent` (`not-requested`); `none` gives one
     vector per token in `tokens`, the special tokens the model adds included, and `embedding` is `Absent`. The rows of
     a text read in windows are those of each window in turn, so shared and special tokens appear once per window. A
-    blank text gives `Absent` (`blank`) in both.
+    blank text gives `Absent` (`too-short`) in both.
     Map over the texts of a transcript's turns to get one vector per turn. A text longer than the model takes is
     windowed as `text.classify` windows it, or cut to its first window with `long_text="truncate"`.
     """

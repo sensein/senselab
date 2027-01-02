@@ -206,7 +206,7 @@
         "senselab.text.tasks.decide.engine": "ced9e65ea21721d988860e8290c4244e7cc5617e4deffac0c28f66eb30ad67c6",
         "senselab.text.tasks.decide.questions": "6b410bfc633c3d79615cf618b702aabe945ac66262c65604142dbd53186267ee",
         "senselab.text.tasks.embeddings.api": "6caee4b76d7ae220b4decdb1864791b9bf70484ddd93b2e83ba5d5ca2360ff71",
-        "senselab.text.tasks.embeddings.transformers": "487ff12979a50d01b6c31b82687a7db6c63fb08c88924ecdabafff7f3a0cbec1",
+        "senselab.text.tasks.embeddings.transformers": "c0a46a9d7abd3ce25cb0c3bd8900e82bde2e5aea0fbfbc639eb6acd2233b33b8",
         "senselab.text.tasks.embeddings.transformers_backend": "8801dfc3f938821c6cbd378ac62aa2d785164cdafeb93aef9848037a5fb64b5a",
         "senselab.text.tasks.judge_masking.api": "8df5a35de86f40b2e6b8a5f024c286b7f431a611c5beb902bec28ec5fe9a3576",
         "senselab.text.tasks.judge_masking.clef": "5fadd6c602dfe4ea24ad9744fe6d38168a091e980384d122ea9aa2e2b91dbcee",

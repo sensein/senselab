@@ -16,6 +16,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Annotation, Embedding, EmbeddingRows
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.execution.absence import check_cause
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.fake import FAULT_KEY
@@ -209,9 +210,13 @@ def test_truncate_embeds_the_first_window_only() -> None:
 @pytest.mark.logic
 @pytest.mark.parametrize("text", ["", "  \n\t "])
 def test_a_blank_text_has_no_vector(text: str) -> None:
-    """A text with nothing to read gives `Absent` (`blank`) in both outputs."""
+    """A text with nothing to read gives `Absent` in both outputs, with a cause the runtime takes."""
     outputs = _run(_state(), text)
-    assert all(_cause(outputs, port) == "blank" for port in ("embedding", "tokens"))
+    for port in ("embedding", "tokens"):
+        out = from_wire_form(outputs[port])
+        assert isinstance(out, Absent)
+        check_cause(out)
+        assert _cause(outputs, port) == "too-short"
 
 
 @pytest.mark.logic

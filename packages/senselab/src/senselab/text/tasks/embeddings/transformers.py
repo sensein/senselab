@@ -17,7 +17,7 @@ from typing import Any
 import numpy
 from senselab_core.kernel.declare import BackendParams
 from senselab_worker.fake import injected, without_fault
-from senselab_worker.precision import EXACT, check_module, computing
+from senselab_worker.precision import check_module
 
 from senselab.item_faults import NOT_REQUESTED, absent, per_item
 from senselab.signal.tasks import series
@@ -40,7 +40,7 @@ MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 SENTENCE_SETTINGS = "sentence_bert_config.json"
 """The file of a sentence-transformers repository that holds the model's `max_seq_length`."""
 STUB_DIMENSION = 384
-BLANK = absent("blank")
+BLANK = absent("too-short")
 """The output of a text with no characters to read."""
 
 
@@ -109,7 +109,7 @@ class Encoder:
         import torch  # noqa: PLC0415 - loads when the encoder is built
 
         given = padded(self.tokenizer, windows, self.device)
-        with computing(EXACT), torch.inference_mode():
+        with torch.inference_mode():
             states = self.model(input_ids=given["input_ids"], attention_mask=given["attention_mask"]).last_hidden_state
         return states.float().cpu().numpy(), given["attention_mask"].cpu().numpy()
 
