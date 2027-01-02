@@ -22,6 +22,7 @@ TEXT_CLASSIFY_MODELS = (
 TEXT_EMBEDDINGS_MODELS = (
     "ibm-granite/granite-embedding-small-english-r2",
     "sentence-transformers/all-MiniLM-L6-v2",
+    "Qwen/Qwen3-Embedding-0.6B",
 )
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 AFFECT_MODEL = "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"

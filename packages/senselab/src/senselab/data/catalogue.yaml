@@ -199,7 +199,7 @@ entries:
   default_for: [text.embeddings]
   why_default:
     text.embeddings:
-      why: Openly licensed, needs no sign-up and runs on a CPU; senselab has not evaluated it.
+      why: Openly licensed, needs no sign-up and runs on a CPU; senselab has not evaluated it. Its authors report 61.1 on MTEB English v2 (its model card) against 70.7 for Qwen3-Embedding-0.6B (arXiv 2506.05176).
   languages: [en]
   license:
     expression: Apache-2.0
@@ -222,6 +222,20 @@ entries:
     verified: {date: 2027-01-01, how: hf-card}
     gated: false
   unclear: its card names among the training data MS MARCO, whose terms allow non-commercial research only (https://microsoft.github.io/msmarco/)
+- id: Qwen/Qwen3-Embedding-0.6B  # languages: the card says more than 100
+  name: Qwen3Embedding0_6B
+  gives: a vector of 1024 numbers for a text, or one for each token
+  revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Qwen/Qwen3-Embedding-0.6B README.md at 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+    verified: {date: 2027-01-02, how: hf-card}
+    gated: false
+  unclear: its paper (arXiv 2506.05176, Table 6) lists MS MARCO among the training data, whose terms allow non-commercial research only (https://microsoft.github.io/msmarco/)
 - id: jh4574/yamnet
   name: YAMNet
   gives: scores of 521 sound labels of AudioSet

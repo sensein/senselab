@@ -5906,3 +5906,12 @@ CPU and 1.9 GB with the GPU, the same for 100 and 1000 frames.
 Equality with EmotiEffLib 1.1.1 (job 35288241): its torch engine on the crops of the boxes that the backend reported,
 on 30 public NASA portraits (`face_people.yaml`), gave the same top emotion on all 30. The largest difference of a
 probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
+
+## packages/senselab/src/senselab/text/data/embeddings.yaml
+
+### tokens_per_pass
+
+32768: one window of the longest model in the catalogue (Qwen3-Embedding-0.6B, 32768 positions). A
+causal model pads a batch of unequal windows with a square mask over the window length, so two windows of 32768 tokens
+would hold a mask of 2 x 32768 x 32768 values before any hidden state. Models with short windows still batch (four of
+8192, or the 32 of `windows_per_pass`).

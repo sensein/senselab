@@ -12245,6 +12245,7 @@ class text:
         class _Models(Models):
             GraniteEmbeddingSmallR2: str
             AllMiniLML6V2: str
+            Qwen3Embedding0_6B: str
 
         models = _Models("text.embeddings")
 
@@ -12252,7 +12253,7 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
-            pool: Literal["mean", "cls", "none"] | None = None,
+            pool: Literal["mean", "cls", "last", "none"] | None = None,
             normalize: bool | None = None,
             long_text: Literal["window", "truncate"] = "window",
             overlap_tokens: int | None = None,
@@ -12273,7 +12274,7 @@ class text:
         def with_params(
             self,
             *,
-            pool: Literal["mean", "cls", "none"] | None = UNSET,
+            pool: Literal["mean", "cls", "last", "none"] | None = UNSET,
             normalize: bool | None = UNSET,
             long_text: Literal["window", "truncate"] = UNSET,
             overlap_tokens: int | None = UNSET,
@@ -12331,7 +12332,7 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        pool: Literal["mean", "cls", "none"] | None = None,
+        pool: Literal["mean", "cls", "last", "none"] | None = None,
         normalize: bool | None = None,
         long_text: Literal["window", "truncate"] = "window",
         overlap_tokens: int | None = None,
@@ -12344,11 +12345,18 @@ class text:
             - Accuracy is not evaluated.
             - `pool` and `normalize`, when not given, are what the model's repository states, and a model
               that states none that this tool has is refused until they are given.
-            - The default model, ibm-granite/granite-embedding-small-english-r2, is for English. It pools
-              the first token, does not normalize, and takes 8192 tokens at once.
-            - sentence-transformers/all-MiniLM-L6-v2 takes 256 tokens and normalizes its mean over the
-              tokens. Its card gives Apache-2.0 and names training data with non-commercial terms, so it is
-              refused until you accept it:
+            - ibm-granite/granite-embedding-small-english-r2 is for English. It pools the first token, does
+              not normalize, and takes 8192 tokens at once. Its authors report 61.1 on MTEB English v2 (its
+              model card).
+            - Qwen/Qwen3-Embedding-0.6B is multilingual. It pools the last token, normalizes, and takes
+              32768 tokens at once. Its authors report 70.7 on MTEB English v2 (arXiv 2506.05176). Texts are
+              embedded without an instruction; its authors advise one for search queries. Its paper lists MS
+              MARCO, whose terms are non-commercial, among the training data, so it is refused until you
+              accept it:
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"Qwen/Qwen3-Embedding-0.6B"})))`.
+            - sentence-transformers/all-MiniLM-L6-v2 is for English, takes 256 tokens and normalizes its
+              mean over the tokens. Its card gives Apache-2.0 and names training data with non-commercial
+              terms, so it is refused until you accept it:
               `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))`.
             - A longer text is embedded in windows, whose vectors are averaged by their token counts;
               `sentence-transformers` cuts it instead, as `long_text="truncate"` does.

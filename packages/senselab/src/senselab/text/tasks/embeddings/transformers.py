@@ -4,20 +4,23 @@
 `embedding@1.0` or `embedding-rows@1.0` wire form per item, or one typed fault, per item. Windows of one text are
 padded together in one forward pass, and pooling reads the attention mask, so padding takes no part in a mean.
 The longest window is the model's `max_seq_length` (`sentence_bert_config.json`) when its repository states one, else
-what its position embeddings and tokenizer take. A `pool` or `normalize` that is not given is the model's own, read
-from its `modules.json` and pooling `config.json` at the pinned commit. `torch` and `transformers` load when the
-encoder is built.
+what its position embeddings and tokenizer take. A pass takes the windows that `text/data/embeddings.yaml` allows, so
+a model with long windows takes one at a time. A `pool` or `normalize` that is not given is the model's own, read from
+its `modules.json` and pooling `config.json` at the pinned commit. `torch` and `transformers` load when the encoder is
+built.
 """
 
 import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import numpy
 from senselab_core.kernel.declare import BackendParams
+from senselab_core.runtime.config import load_yaml
 from senselab_worker.fake import injected, without_fault
 from senselab_worker.precision import check_module
 
@@ -40,12 +43,17 @@ __all__ = ["State", "handle", "load", "state_bytes"]
 WORKER_MODULE = "senselab.text.tasks.embeddings.transformers"
 GRANITE_MODEL = "ibm-granite/granite-embedding-small-english-r2"
 MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+QWEN_MODEL = "Qwen/Qwen3-Embedding-0.6B"
+SETTINGS = "text/data/embeddings.yaml"
+"""The packaged settings' path under `senselab`, as the backend's `data_sources` names it."""
+TOKENS_PER_PASS: int = load_yaml(resources.files("senselab").joinpath(SETTINGS), SETTINGS)["tokens_per_pass"]
+"""The tokens of the windows of one text that a forward pass takes, never fewer than one window."""
 SENTENCE_SETTINGS = "sentence_bert_config.json"
 """The file of a sentence-transformers repository that holds the model's `max_seq_length`."""
 SENTENCE_MODULES = "modules.json"
 """The file of a sentence-transformers repository that lists the model's modules."""
-POOLINGS = {"pooling_mode_mean_tokens": "mean", "pooling_mode_cls_token": "cls"}
-"""The pooling flags of a pooling module that this tool has, and the `pool` each is."""
+POOLINGS = {"mean_tokens": "mean", "cls_token": "cls", "lasttoken": "last", "mean": "mean", "cls": "cls"}
+"""The pooling modes of a pooling module that this tool has, as a flag or a name, and the `pool` each is."""
 STUB_DIMENSION = 384
 BLANK = absent("too-short")
 """The output of a text with no characters to read."""
@@ -66,15 +74,16 @@ def own_settings(stated: Callable[[str], Any]) -> tuple[str | None, bool | None]
     config = stated(f"{paths['Pooling']}/config.json") or {}
     mode = config.get("pooling_mode")
     if mode is None:
-        on = [key for key, value in config.items() if key.startswith("pooling_mode_") and value]
-        mode = POOLINGS.get(on[0]) if len(on) == 1 else None
-    return mode if mode in POOLINGS.values() else None, "Normalize" in paths
+        on = [k.removeprefix("pooling_mode_") for k, value in config.items() if k.startswith("pooling_mode_") and value]
+        mode = on[0] if len(on) == 1 else None
+    return POOLINGS.get(str(mode)), "Normalize" in paths
 
 
 class StubModel:
     """The fake stack's model: one window per text, its hidden states derived from the text."""
 
     body_tokens: int | None = None
+    windows_per_pass: int = WINDOWS_PER_PASS
     own_pool: str | None = "mean"
     own_normalize: bool | None = True
 
@@ -116,9 +125,15 @@ class Encoder:
         self.model = model.to(device).eval()
         self.tokenizer = tokenizer
         self.device = device
+        if hasattr(model.config, "use_cache"):
+            model.config.use_cache = False
         limit = token_limit(model, tokenizer)
+        positions = getattr(model.config, "max_position_embeddings", None)
+        if positions is not None:
+            limit = min(limit, int(positions))
         self.max_tokens = limit if max_seq_length is None else min(limit, max_seq_length)
         self.body_tokens: int | None = self.max_tokens - tokenizer.num_special_tokens_to_add()
+        self.windows_per_pass = max(1, min(WINDOWS_PER_PASS, TOKENS_PER_PASS // self.max_tokens))
 
     @classmethod
     def pinned(cls, model: Mapping[str, Any], device: str, dtype: str) -> "Encoder":
@@ -181,9 +196,9 @@ def _unit(vector: numpy.ndarray, normalize: bool) -> numpy.ndarray:
 
 
 def _pooled(states: numpy.ndarray, mask: numpy.ndarray, pool: str) -> numpy.ndarray:
-    """Return the `mean` over the real tokens, or the first token (`cls`), of one window's states."""
-    if pool == "cls":
-        return numpy.asarray(states[0], dtype=numpy.float32)
+    """Return the `mean` over the real tokens, the first (`cls`) or the `last` real token of one window's states."""
+    if pool != "mean":
+        return numpy.asarray(states[0 if pool == "cls" else int(mask.sum()) - 1], dtype=numpy.float32)
     weights = mask.astype(numpy.float64)
     pooled: numpy.ndarray = (states.astype(numpy.float64) * weights[:, None]).sum(axis=0) / weights.sum()
     return pooled.astype(numpy.float32)
@@ -193,9 +208,9 @@ def _passes(
     model: Any,  # noqa: ANN401 - a StubModel or an Encoder
     windows: Sequence[Window],
 ) -> Iterator[tuple[numpy.ndarray, numpy.ndarray]]:
-    """Yield the `(states, mask)` of `windows`, at most `WINDOWS_PER_PASS` windows to a pass."""
-    for start in range(0, len(windows), WINDOWS_PER_PASS):
-        yield model.hidden(windows[start : start + WINDOWS_PER_PASS])
+    """Yield the `(states, mask)` of `windows`, at most `model.windows_per_pass` windows to a pass."""
+    for start in range(0, len(windows), model.windows_per_pass):
+        yield model.hidden(windows[start : start + model.windows_per_pass])
 
 
 def _outputs(state: State, text: Any, params: TextEmbeddingsParams) -> dict[str, Any]:  # noqa: ANN401 - a Text
@@ -244,7 +259,7 @@ def _resolved(state: State, params: TextEmbeddingsParams) -> TextEmbeddingsParam
     """
     pool = params.pool or state.model.own_pool
     if pool is None:
-        raise ValueError(f"{state.space} states no pooling that text.embeddings has: give `pool` (mean, cls or none)")
+        raise ValueError(f"{state.space} states no pooling of text.embeddings: give `pool` (mean, cls, last or none)")
     normalize = params.normalize
     if normalize is None:
         normalize = False if pool == "none" else state.model.own_normalize

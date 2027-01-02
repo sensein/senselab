@@ -159,6 +159,8 @@ def test_pool_none_gives_one_vector_per_real_token() -> None:
         (MODULES, CLS, ("cls", False)),
         ([*MODULES, NORMALIZE], {"pooling_mode_mean_tokens": True}, ("mean", True)),
         (MODULES, {"pooling_mode": "mean"}, ("mean", False)),
+        ([*MODULES, NORMALIZE], {"pooling_mode_lasttoken": True}, ("last", True)),
+        (MODULES, {"pooling_mode": "lasttoken"}, ("last", False)),
         (MODULES, {"pooling_mode_max_tokens": True}, (None, False)),
         (MODULES, {**CLS, "pooling_mode_mean_tokens": True}, (None, False)),
         ([*MODULES, DENSE], CLS, (None, None)),
@@ -186,6 +188,27 @@ def test_params_not_given_are_the_models_own_and_given_ones_win() -> None:
     assert numpy.isclose(numpy.linalg.norm(_vector(_run(state, text, normalize=True))), 1.0)
     assert numpy.array_equal(_rows(_run(state, text, pool="none")), states[0])
     assert not numpy.allclose(_vector(_run(state, text, pool="mean")), states[0, 0])
+
+
+@pytest.mark.logic
+def test_last_pooling_takes_the_last_real_token_of_a_padded_window() -> None:
+    """A short window padded beside a long one gives the state of its own last token."""
+    encoder = _encoder()
+    windows = [encoder.windows(t, 2)[0] for t in (words(3), words(8))]
+    states, mask = encoder.hidden(windows)
+    for i, window in enumerate(windows):
+        assert numpy.array_equal(tf._pooled(states[i], mask[i], "last"), states[i, len(window.ids) - 1])
+    text = words(3)
+    alone, _ = encoder.hidden(windows[:1])
+    assert numpy.allclose(_vector(_run(_state(), text, pool="last", normalize=False)), alone[0, -1], atol=1e-6)
+
+
+@pytest.mark.logic
+def test_a_pass_holds_one_window_of_a_long_model_and_several_of_a_short_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The windows of one pass are bounded by their tokens, and never fewer than one."""
+    for budget, held in ((MAX_TOKENS - 1, 1), (3 * MAX_TOKENS, 3), (10**9, tf.WINDOWS_PER_PASS)):
+        monkeypatch.setattr(tf, "TOKENS_PER_PASS", budget)
+        assert _encoder().windows_per_pass == held
 
 
 @pytest.mark.logic
@@ -405,10 +428,10 @@ def test_the_worker_imports_no_sentence_transformers() -> None:
 
 @pytest.mark.contract
 def test_the_transformers_backend_is_declared_for_the_default_model_on_the_host() -> None:
-    """One host backend over the two models, batch invariant, in the `transformers` env."""
+    """One host backend over the three models, batch invariant, in the `transformers` env."""
     [spec] = REGISTRY.backends("text.embeddings")
     assert (spec.name, spec.env.kind, spec.worker) == ("transformers", "host", tf.WORKER_MODULE)
-    assert spec.models == (tf.GRANITE_MODEL, tf.MINILM_MODEL) and spec.batch_invariant
+    assert spec.models == (tf.GRANITE_MODEL, tf.MINILM_MODEL, tf.QWEN_MODEL) and spec.batch_invariant
     assert spec.precision == {"cuda": "float32/tf32-conv", "cpu": "float32"}
 
 
