@@ -496,6 +496,16 @@ rows:
   in_2x: the speech_pii pipeline
   status: renamed or merged
 - area: Other
+  1x: PII detection rules cascade (rules.py)
+  tasks: [text.pii_spans]
+  status: partial
+  note: The `rules` backend has the patterns of 1.x. It has no names, places, organizations, professions, gazetteers, NER or demographics.
+- area: Other
+  1x: GLiNER PII (nvidia/gliner-pii)
+  tasks: [text.pii_spans]
+  status: renamed or merged
+  note: The `gliner` backend, asked the HIPAA-18 labels of 1.x in windows of the model's own length.
+- area: Other
   1x: ask_decisions (typed questions to Clef)
   tasks: [text.decide]
   status: renamed or merged

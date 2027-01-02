@@ -367,7 +367,14 @@ class PiiSpansParams(TaskParams):
     kind="transform",
     replaces=("pii_spans",),
     data_sources=_PROFILE,
-    other_counts={"two_categories": "spans joined to an overlapping span of another category, which names both"},
+    other_counts={
+        "two_categories": "spans joined to an overlapping span of another category, which names both",
+        "PERSON_not_looked_for": "1 when the backend finds no names",
+        "LOCATION_not_looked_for": "1 when the backend finds no places",
+        "ORGANIZATION_not_looked_for": "1 when the backend finds no organizations",
+        "CONDITION_not_looked_for": "1 when the backend finds no health conditions",
+        "OTHER_not_looked_for": "1 when the backend finds no other identifying details",
+    },
 )
 class PiiSpans:
     """Find the spans of a text that identify a person: `TextSpans` labeled by category, each with a score."""

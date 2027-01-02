@@ -5906,3 +5906,9 @@ CPU and 1.9 GB with the GPU, the same for 100 and 1000 frames.
 Equality with EmotiEffLib 1.1.1 (job 35288241): its torch engine on the crops of the boxes that the backend reported,
 on 30 public NASA portraits (`face_people.yaml`), gave the same top emotion on all 30. The largest difference of a
 probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
+
+## packages/senselab/src/senselab/data/device_memory/pii_spans_gliner.yaml
+
+### device_memory_bytes
+
+8 GiB, 8589934592 bytes: a bound set before a measurement, over the 1.8 GB weight file of `nvidia/gliner-PII` and one window of 384 tokens at a time. A card with less is refused at placement.

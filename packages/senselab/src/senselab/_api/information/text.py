@@ -36,6 +36,18 @@ ABOUT: dict[str, About] = {
             '`backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). '
             "Every query holds the whole text, so time and memory grow with its length and with `max_items`; long "
             "texts are not measured.",
+            "The `rules` backend finds no names, places, organizations, health conditions or other identifying "
+            "details. With it alone a text is not free of personal details. It finds e-mail addresses, web and IPv4 "
+            "addresses, telephone numbers of ten digits with separators, such as 617-555-0142, US social security "
+            "numbers written 123-45-6789, dates written 4/5/1971 or 1971-04-05, ages over 89, and a number with a "
+            "digit after a label such as `MRN` or `account number`. Dates in words, years, card numbers and other "
+            "numbers without a label, ZIP codes, IPv6 addresses and other telephone forms are not found.",
+            "The `gliner` backend finds no organizations or health conditions, and it is not asked for ages, so an "
+            "age over 89 is not found as one. A span of more than 12 words and punctuation marks, such as a long "
+            "web address, is not found. It reads a long text in overlapping windows of the model's own length.",
+            "`rules` and `gliner` refuse a `profile` with a category outside the packaged one's, or with none that "
+            "they find. They take no guidance from it.",
+            "The accuracy of the `rules` and `gliner` backends is not evaluated.",
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
@@ -45,6 +57,14 @@ ABOUT: dict[str, About] = {
                 "the code of its own repository at the pinned commit."
             ),
             "clairic-flash": "Cloudflare's Clairic Flash (9B), asked the same way, in less memory.",
+            "rules": (
+                "Patterns only, with no model, on any computer. It finds no names. No setting selects it yet: a call "
+                "with no `model` runs the default model."
+            ),
+            "gliner": (
+                "NVIDIA's GLiNER PII model (`nvidia/gliner-PII`), asked the HIPAA-18 labels of 1.x, on a CPU or an "
+                "NVIDIA GPU. Its license sets conditions on use, so a run refuses it until you accept it."
+            ),
         },
     ),
     "labels.membership": About(

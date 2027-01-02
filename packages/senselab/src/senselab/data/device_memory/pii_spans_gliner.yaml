@@ -1,0 +1,3 @@
+# A bound for GLiNER PII on a GPU, before measurement.
+format: device-memory@1.0
+device_memory_bytes: 8589934592

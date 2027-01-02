@@ -44,6 +44,7 @@ DECLARED = {
     "text.pii_spans/transformers": {"cuda": "bfloat16"},
     "text.pii_spans/clairic": {"cuda": "bfloat16"},
     "text.pii_spans/clairic-flash": {"cuda": "bfloat16"},
+    "text.pii_spans/gliner": {"cuda": "float32", "cpu": "float32"},
     "text.decide/clef": {"cuda": "bfloat16"},
     "text.decide/clef-flash": {"cuda": "bfloat16"},
     "text.judge_masking/vllm": {"cuda": "bfloat16"},

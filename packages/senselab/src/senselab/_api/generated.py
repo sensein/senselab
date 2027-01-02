@@ -149,6 +149,8 @@ import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
 import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.clairic_backend
+import senselab.text.tasks.pii_spans.rules_backend
+import senselab.text.tasks.pii_spans.gliner_backend
 import senselab.text.tasks.conversation.turns
 import senselab.text.tasks.conversation.dialogue_acts
 import senselab.text.tasks.conversation.dialogue_acts_rules
@@ -11321,6 +11323,7 @@ class text:
             Gemma4_31B: str
             Clairic: str
             ClairicFlash: str
+            GLiNERPII: str
 
         models = _Models("text.pii_spans")
 
@@ -11425,10 +11428,28 @@ class text:
               `backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). Every
               query holds the whole text, so time and memory grow with its length and with `max_items`; long
               texts are not measured.
-            - On cuda, `clairic` and `clairic-flash` may not be reproducible: another run may answer the
-              same input differently, by how much is not known.
+            - The `rules` backend finds no names, places, organizations, health conditions or other
+              identifying details. With it alone a text is not free of personal details. It finds e-mail
+              addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, such as
+              617-555-0142, US social security numbers written 123-45-6789, dates written 4/5/1971 or
+              1971-04-05, ages over 89, and a number with a digit after a label such as `MRN` or `account
+              number`. Dates in words, years, card numbers and other numbers without a label, ZIP codes,
+              IPv6 addresses and other telephone forms are not found.
+            - The `gliner` backend finds no organizations or health conditions, and it is not asked for
+              ages, so an age over 89 is not found as one. A span of more than 12 words and punctuation
+              marks, such as a long web address, is not found. It reads a long text in overlapping windows
+              of the model's own length.
+            - `rules` and `gliner` refuse a `profile` with a category outside the packaged one's, or with
+              none that they find. They take no guidance from it.
+            - The accuracy of the `rules` and `gliner` backends is not evaluated.
+            - On cuda, `clairic`, `clairic-flash` and `gliner` may not be reproducible: another run may
+              answer the same input differently, by how much is not known.
             - The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an
-              overlapping span of another category, which names both.
+              overlapping span of another category, which names both; `PERSON_not_looked_for`, 1 when the
+              backend finds no names; `LOCATION_not_looked_for`, 1 when the backend finds no places;
+              `ORGANIZATION_not_looked_for`, 1 when the backend finds no organizations;
+              `CONDITION_not_looked_for`, 1 when the backend finds no health conditions;
+              `OTHER_not_looked_for`, 1 when the backend finds no other identifying details.
 
         Args:
             text: The text to search, such as the text of a transcript.

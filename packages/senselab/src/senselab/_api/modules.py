@@ -145,6 +145,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.pii_spans.vllm_backend",
     "senselab.text.tasks.pii_spans.transformers_backend",
     "senselab.text.tasks.pii_spans.clairic_backend",
+    "senselab.text.tasks.pii_spans.rules_backend",
+    "senselab.text.tasks.pii_spans.gliner_backend",
     "senselab.text.tasks.conversation.turns",
     "senselab.text.tasks.conversation.dialogue_acts",
     "senselab.text.tasks.conversation.dialogue_acts_rules",
