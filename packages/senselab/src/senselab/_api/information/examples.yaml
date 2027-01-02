@@ -87,6 +87,15 @@ text.decide: |
   for question, option, probability in zip(all_of_them.question, all_of_them.option, all_of_them.probability):
       print(question, option, round(float(probability), 3))
   print(dict(zip(given["levels"].label, given["levels"].values[:, 0])))
+text.syntax: |
+  import senselab as sl
+
+  # Parts of the model's training data are for non-commercial use only, so senselab asks you to allow it.
+  sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"stanfordnlp/stanza-en"})))
+
+  found = sl.text.syntax("I saw the dog that barked. Then we went home.", language="en").outputs["measures"]
+  for name, value in zip(found.value_names, found.values[0]):
+      print(name, value)
 metrics.expected_words: |
   import senselab as sl
 

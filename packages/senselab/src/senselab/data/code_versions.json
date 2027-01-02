@@ -225,6 +225,10 @@
         "senselab.text.tasks.pii_spans.transformers_backend": "3049980adccadf3ec05939ce167fc415508456b599dd3704fa22a8ad95e553a4",
         "senselab.text.tasks.pii_spans.vllm": "584f38bdf35037add064b8025b0da3794b3c19e265d48ad3f55f97162d0aa99f",
         "senselab.text.tasks.pii_spans.vllm_backend": "43a722cfb15aa4eaf049d1d914c05d10132f482a3ed2894d9b42fda6393714bb",
+        "senselab.text.tasks.syntax.api": "3bf997dd0ab843d4a1bd864b20c5d6f281319070e4138977386fb372260d962d",
+        "senselab.text.tasks.syntax.measures": "ce0d41367ba6f881087224eccf399d8010afc0d35ee66074df2b9acca9d0aba4",
+        "senselab.text.tasks.syntax.stanza": "7b63f9e5cbf37058cedfdda41c6ba838734594ac4ef38f87f0ccb498c27b4b4e",
+        "senselab.text.tasks.syntax.stanza_backend": "6efb62778025eec4904d83e1eaea84081f63b3b02c1a8bf4485651faa04192d8",
         "senselab.text.tasks.valence": "6622dd14f78fb7471c256e784c9362a0a4c51b3c736a82a88da510577b3e7a70",
         "senselab.transformers_classifier": "c3e16af2ae267f49717da44d1b7968a823bf8da1656b1cd8f2a88f878affd93c",
         "senselab.transformers_host": "1e8759874b926880d00e44d341a1a8f44ad1f12348fa3343afb0a47b9ba3c76a",
@@ -329,7 +333,7 @@
         "senselab/audio/data/speech_to_text_pieces.yaml": "b911f756e1573f34f6555de3e3d76fcf8a355ca5eb2e774a08db02c838dbfbba",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
         "senselab/audio/data/vocal_affect.yaml": "c0b00d5fde0b8673dae86ee86eb0082ebc4e9a2937e47c4f77bbe30330a64b5f",
-        "senselab/data/catalogue.yaml": "826a712fddad937e424211aa3125068fa8e70366272c80abe7d705986dc9225c",
+        "senselab/data/catalogue.yaml": "f0de4c99bf31db2003aa15057028f5eb267a1337ceec8d31c00ac8a012a1767a",
         "senselab/data/device_memory/decide_clef.yaml": "2c9f7e400b17b3097863eb36e5bcc45646ae9fbe24a92500d9fdfcd7f8a1fdf7",
         "senselab/data/device_memory/decide_clef_flash.yaml": "e8492c9634e3309d27a55f83e9563c636fd62e282af658c13f552268694dc359",
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",
@@ -5837,6 +5841,28 @@
                 "senselab_worker.container",
                 "senselab_worker.fake",
                 "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "text.syntax": {
+            "version": "1",
+            "sources": [
+                "senselab.text.tasks.syntax.api",
+                "senselab.text.tasks.syntax.measures"
+            ]
+        },
+        "text.syntax/stanza": {
+            "version": "1",
+            "sources": [
+                "senselab.item_faults",
+                "senselab.text.tasks.syntax.measures",
+                "senselab.text.tasks.syntax.stanza",
+                "senselab.text.tasks.syntax.stanza_backend",
+                "senselab.untimed",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
                 "senselab_worker.ownership"
             ]
         },

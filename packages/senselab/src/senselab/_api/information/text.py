@@ -244,6 +244,42 @@ ABOUT: dict[str, About] = {
         ),
         backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
     ),
+    "text.syntax": About(
+        questions=("what-was-said",),
+        inputs={
+            "text": "English text to measure, such as the text of one turn; run it once per turn.",
+        },
+        outputs={
+            "measures": Output(
+                measures="One row for the text: `words` and `sentences`, `mean_words_per_sentence`, a count of the "
+                "tokens of each universal part of speech (`pos_*`, punctuation and symbols included), `clauses` and "
+                "`clauses_per_sentence`, and `mattr`, the moving-average type-token ratio over `mattr_window` words, "
+                "with `mattr_too_short`. Punctuation and symbols are not words, and a contraction counts as the parts "
+                "the parser splits it into, such as `do` and `n't` for `don't`.",
+                units="Counts, means, and `mattr` as a fraction",
+                resolution="One row for the whole text given.",
+            )
+        },
+        use="Describing the length, parts of speech, clause structure, and word variety of a text or of each turn.",
+        limits=(
+            "Its accuracy is not evaluated.",
+            "Only English (`en`) is supported; the language is given, never guessed.",
+            "Its model is refused until you allow it: parts of its training data are for non-commercial use only.",
+            "A clause is each sentence, plus each word whose Universal Dependencies relation is in `clause_deps` "
+            "(by default `acl`, `advcl`, `ccomp`, `conj`, `csubj`, and `parataxis`, with their subtypes). A `conj` "
+            "counts only when it is a verb or has its own subject, so `cats and dogs` adds no clause, and `xcomp` is "
+            "not counted, so `I want to go` is one clause. The clauses follow the parser: finite and non-finite ones "
+            "count alike.",
+            "The sentences are the parser's. A transcript without punctuation may be read as one long sentence or be "
+            "split where the parser guesses, and `sentences`, the means, and `clauses` follow.",
+            "A text with fewer than `mattr_window` words has no `mattr` (NaN, with `mattr_too_short` 1).",
+        ),
+        backends={
+            "stanza": "Stanza's English parser, on a CPU or an NVIDIA GPU. Parts of the data it was trained on are "
+            "for non-commercial use only; see the model's terms.",
+        },
+        example=CODE_EXAMPLES["text.syntax"],
+    ),
     "text.valence": About(
         questions=("emotion-and-affect",),
         inputs={
