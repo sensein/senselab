@@ -95,7 +95,9 @@ the first release: use WSL 2 there.
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env),
   `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4), and
   `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each
-  text, in the space of the model that produced it. `audio.speech_probability` gives the
+  text, in the space of the model that produced it.
+  `text.pii_patterns` marks private details of a fixed form, such as e-mail addresses, with no model; it finds no names.
+  `audio.speech_probability` gives the
   probability of speech in each 32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (FRCRN, in the ClearVoice env, or SepFormer, in the SpeechBrain env), with the
   residual when asked, and `audio.separate` gives the two voices of overlapping speech as two channels of one
@@ -118,7 +120,9 @@ the first release: use WSL 2 there.
   `audio.turn_taking_events` reads the shifts, pauses and backchannel opportunities off it. `text.turns` divides a transcript of timed words into the turns,
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
-  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together.
+  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. `text.syntax`
+  measures the words, parts of speech, clauses and word variety of a text, or of each turn, with spaCy (or Stanza) in its own
+  env.
   `labels.check_rules` applies written rules to measures and answers yes or no, with a row of evidence for each rule. Four pipelines
   are packaged: `voice_activity`, `speech_pii`, `localize_events` and `sweep_events`; the pipelines of 1.x are not ported yet.
 - The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs

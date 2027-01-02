@@ -31,6 +31,13 @@ envs:
     - torch>=2.8,<2.9
     - accelerate>=1.0
     - compressed-tensors>=0.15
+  gliner:
+    python: '3.13'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - gliner>=0.2
+    - transformers>=4.40
+    - torch>=2.8,<2.9
   clairic:
     python: '3.12'
     max_cuda: [13, 0]
@@ -241,3 +248,18 @@ envs:
     - torch>=2.8
     - torchvision
     - huggingface-hub>=1.0
+  spacy:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - spacy==3.8.14
+    - huggingface-hub>=1.0
+    - numpy>=2.2.6
+  stanza:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - stanza==1.11.0
+    - huggingface-hub>=1.0
+    - torch>=2.8
+    - numpy>=2.2.6

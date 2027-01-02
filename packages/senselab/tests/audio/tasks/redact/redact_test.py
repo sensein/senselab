@@ -13,10 +13,11 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.audio.tasks.redact import mask
 from senselab.audio.tasks.speech_to_text import qwen_asr
+from senselab.text.tasks.pii_patterns import patterns
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals, Transcript
-from senselab_core.kernel.signals import Audio, RegularGroup
-from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
@@ -47,6 +48,23 @@ def test_the_words_a_span_touches_are_silenced_and_nothing_else_changes() -> Non
     assert numpy.array_equal(after[:, :300], before[:, :300]) and numpy.array_equal(after[:, 500:], before[:, 500:])
     assert _rows(masked) == [(300 * MS, 500 * MS, "NAME")]
     assert masked.clock_id == audio.anchor.clock_id
+
+
+@pytest.mark.logic
+def test_the_spans_of_text_pii_patterns_are_masked_as_they_come() -> None:
+    """The output goes in unchanged, and the masked audio takes a second result's spans."""
+    said = "write ada@example.com or Alice today"
+    text = wire_form(PlainText(content=said))
+    [found] = patterns.handle(None, [{"id": "a", "inputs": {"text": text}}], {"backend_params": {}})
+    item = fx.item("a", fx.audio(), fx.words(said), [])
+    item["inputs"]["spans"] = found["outputs"]["spans"]
+    params = {"pad_s": 0.0, "fill": "silence", "backend_params": {}}
+    [first] = mask.handle(None, [item], params)
+    second, masked = (from_wire_form(first["outputs"][port]) for port in ("audio", "masked"))
+    assert isinstance(second, Audio) and isinstance(masked, Intervals)
+    assert _rows(masked) == [(100 * MS, 200 * MS, "CONTACT")]
+    out, _ = fx.redact(second, fx.words(said), [fx.over(said, "Alice", "PERSON")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == [*range(100, 200), *range(300, 400)]
 
 
 @pytest.mark.logic

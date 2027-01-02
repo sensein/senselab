@@ -54,8 +54,10 @@ UNKNOWN = {
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
     "py-feat/retinaface_r34",
+    "nvidia/gliner-PII",
     "sentence-transformers/all-MiniLM-L6-v2",
     "speechbrain/sepformer-wham16k-enhancement",
+    "stanfordnlp/stanza-en",
     "superb/wav2vec2-base-superb-er",
 }
 REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [

@@ -184,6 +184,7 @@ def test_the_models_made_for_english_say_so() -> None:
         "j-hartmann/emotion-english-distilroberta-base",
         "maai-kyoto/vap_en_kyoto",
         "nvidia/canary-qwen-2.5b",
+        "nvidia/gliner-PII",
         "sentence-transformers/all-MiniLM-L6-v2",
     }
 
