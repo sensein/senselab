@@ -161,6 +161,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.judge_masking.glimmer_backend",
     "senselab.text.tasks.judge_masking.clef_backend",
     "senselab.text.tasks.syntax.api",
+    "senselab.text.tasks.syntax.spacy_backend",
     "senselab.text.tasks.syntax.stanza_backend",
     "senselab.text.tasks.valence",
 )

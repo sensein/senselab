@@ -116,8 +116,8 @@ the first release: use WSL 2 there.
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
   `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. `text.syntax`
-  measures the words, parts of speech, clauses and word variety of a text, or of each turn, with Stanza in its own env
-  (its model is refused until you allow it).
+  measures the words, parts of speech, clauses and word variety of a text, or of each turn, with spaCy (or Stanza) in its own
+  env.
   `labels.check_rules` applies written rules to measures and answers yes or no, with a row of evidence for each rule. Four pipelines
   are packaged: `voice_activity`, `speech_pii`, `localize_events` and `sweep_events`; the pipelines of 1.x are not ported yet.
 - The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs

@@ -24,6 +24,7 @@ _HERE = Path(__file__).parent
     worker=WORKER_MODULE,
     worker_sources={
         WORKER_MODULE: str(_HERE / "stanza.py"),
+        "senselab.text.tasks.syntax.common": str(_HERE / "common.py"),
         "senselab.text.tasks.syntax.measures": str(_HERE / "measures.py"),
         "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
         "senselab.untimed": str(_HERE.parents[2] / "untimed.py"),

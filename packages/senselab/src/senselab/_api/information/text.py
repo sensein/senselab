@@ -264,7 +264,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "Its accuracy is not evaluated.",
             "Only English (`en`) is supported; the language is given, never guessed.",
-            "Its model is refused until you allow it: parts of its training data are for non-commercial use only.",
+            "The two backends are different parsers and give different counts: one analysis must stay with one of "
+            "them.",
             "A clause is each sentence, plus each word whose Universal Dependencies relation is in `clause_deps` "
             "(by default `acl`, `advcl`, `ccomp`, `conj`, `csubj`, and `parataxis`, with their subtypes). A `conj` "
             "counts only when it is a verb or has its own subject, so `cats and dogs` adds no clause, and `xcomp` is "
@@ -272,13 +273,15 @@ ABOUT: dict[str, About] = {
             "count alike.",
             "A text without punctuation, as a recognizer may give it, is in practice read as one sentence, so "
             "`sentences` is 1 and the means and `clauses_per_sentence` are those of the whole text.",
-            "Memory grows steeply with the length of a sentence: 5,000 words without punctuation need several times "
-            "the memory of the same words in sentences.",
+            "With `stanza`, memory grows steeply with the length of a sentence: 5,000 words without punctuation need "
+            "several times the memory of the same words in sentences.",
+            "`spacy` parses at most 1,000,000 characters: a longer text is a fault of its item, never cut.",
             "A text with fewer than `mattr_window` words has no `mattr` (NaN, with `mattr_too_short` 1).",
         ),
         backends={
+            "spacy": "spaCy's small English pipeline (`en_core_web_sm`, MIT), on the CPU. The default.",
             "stanza": "Stanza's English parser, on a CPU or an NVIDIA GPU. Parts of the data it was trained on are "
-            "for non-commercial use only; see the model's terms.",
+            "for non-commercial use only, so its model is refused until you allow it.",
         },
         example=CODE_EXAMPLES["text.syntax"],
     ),

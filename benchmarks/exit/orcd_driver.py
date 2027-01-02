@@ -362,6 +362,7 @@ ENV_IMPORTS = {
     "torch-face": ("isolated", ["torch", "onnx2torch", "av"]),
     "pyfeat": ("isolated", ["torch", "feat", "av"]),
     "qwen-asr": ("isolated", ["torch", "qwen_asr"]),
+    "spacy": ("isolated", ["spacy", "huggingface_hub"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),
     "video-transformers": ("isolated", ["torch", "torchvision", "transformers", "av"]),
     "vllm-glimmer": ("isolated", ["vllm", "av"]),

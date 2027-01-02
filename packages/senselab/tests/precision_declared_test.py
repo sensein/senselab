@@ -45,6 +45,7 @@ DECLARED = {
     "text.pii_spans/transformers": {"cuda": "bfloat16"},
     "text.pii_spans/clairic": {"cuda": "bfloat16"},
     "text.pii_spans/clairic-flash": {"cuda": "bfloat16"},
+    "text.syntax/spacy": {"cpu": "float32"},
     "text.syntax/stanza": {"cuda": "float32/tf32-conv", "cpu": "float32"},
     "text.decide/clef": {"cuda": "bfloat16"},
     "text.decide/clef-flash": {"cuda": "bfloat16"},

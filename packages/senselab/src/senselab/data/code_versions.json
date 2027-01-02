@@ -228,9 +228,12 @@
         "senselab.text.tasks.pii_spans.vllm": "584f38bdf35037add064b8025b0da3794b3c19e265d48ad3f55f97162d0aa99f",
         "senselab.text.tasks.pii_spans.vllm_backend": "43a722cfb15aa4eaf049d1d914c05d10132f482a3ed2894d9b42fda6393714bb",
         "senselab.text.tasks.syntax.api": "3bf997dd0ab843d4a1bd864b20c5d6f281319070e4138977386fb372260d962d",
+        "senselab.text.tasks.syntax.common": "d0dcb3afffbd5f407d2866283cee15ea8f74d84e5c215c975a93b70a2e4c42b1",
         "senselab.text.tasks.syntax.measures": "ce0d41367ba6f881087224eccf399d8010afc0d35ee66074df2b9acca9d0aba4",
-        "senselab.text.tasks.syntax.stanza": "7b63f9e5cbf37058cedfdda41c6ba838734594ac4ef38f87f0ccb498c27b4b4e",
-        "senselab.text.tasks.syntax.stanza_backend": "6efb62778025eec4904d83e1eaea84081f63b3b02c1a8bf4485651faa04192d8",
+        "senselab.text.tasks.syntax.spacy": "bdb39ec0b948ac5fda94db704f2e3923e2e63df12714d8aaa0bbc6850b0fc93b",
+        "senselab.text.tasks.syntax.spacy_backend": "73e12a6d85234899b3382220e3c0856bf04a1a019e60ef584677a03a9e93ad1f",
+        "senselab.text.tasks.syntax.stanza": "9c738950499024f4a62b45a280d60ca3a816a95e1a3c3dcfd0689d979429afbd",
+        "senselab.text.tasks.syntax.stanza_backend": "6baf971ff86f9448e8a9313fc965dbbcfa1f9a33e6ce9ff67ee336c9abe35b8d",
         "senselab.text.tasks.valence": "6622dd14f78fb7471c256e784c9362a0a4c51b3c736a82a88da510577b3e7a70",
         "senselab.transformers_classifier": "c3e16af2ae267f49717da44d1b7968a823bf8da1656b1cd8f2a88f878affd93c",
         "senselab.transformers_host": "1e8759874b926880d00e44d341a1a8f44ad1f12348fa3343afb0a47b9ba3c76a",
@@ -335,7 +338,7 @@
         "senselab/audio/data/speech_to_text_pieces.yaml": "b911f756e1573f34f6555de3e3d76fcf8a355ca5eb2e774a08db02c838dbfbba",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
         "senselab/audio/data/vocal_affect.yaml": "c0b00d5fde0b8673dae86ee86eb0082ebc4e9a2937e47c4f77bbe30330a64b5f",
-        "senselab/data/catalogue.yaml": "1b5488945d9cfb35bd5659c674ee14392c3533aecc418278b8f0cf7843427bb2",
+        "senselab/data/catalogue.yaml": "07a20e7e4b518ad6350583e0063c14439586c86c6f945ff610db146b8ef37c59",
         "senselab/data/device_memory/decide_clef.yaml": "2c9f7e400b17b3097863eb36e5bcc45646ae9fbe24a92500d9fdfcd7f8a1fdf7",
         "senselab/data/device_memory/decide_clef_flash.yaml": "e8492c9634e3309d27a55f83e9563c636fd62e282af658c13f552268694dc359",
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",
@@ -5878,10 +5881,30 @@
                 "senselab.text.tasks.syntax.measures"
             ]
         },
+        "text.syntax/spacy": {
+            "version": "1",
+            "sources": [
+                "senselab.item_faults",
+                "senselab.text.tasks.syntax.common",
+                "senselab.text.tasks.syntax.measures",
+                "senselab.text.tasks.syntax.spacy",
+                "senselab.text.tasks.syntax.spacy_backend",
+                "senselab.untimed",
+                "senselab.url_files",
+                "senselab.url_weights",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.ownership",
+                "senselab_worker.stage"
+            ]
+        },
         "text.syntax/stanza": {
             "version": "1",
             "sources": [
                 "senselab.item_faults",
+                "senselab.text.tasks.syntax.common",
                 "senselab.text.tasks.syntax.measures",
                 "senselab.text.tasks.syntax.stanza",
                 "senselab.text.tasks.syntax.stanza_backend",

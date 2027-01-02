@@ -51,7 +51,8 @@ class Syntax:
     each sentence, plus each word with a `clause_deps` relation. Run the task once on each turn's text for the
     measures of each turn.
 
-    Limits: the language is a setting with no guess, and only `en` is supported. Its accuracy is not evaluated.
+    Limits: the language is a setting with no guess, and only `en` is supported. Its accuracy is not evaluated. The
+    backends are different parsers and give different counts, so one analysis must stay with one of them.
     """
 
     inputs = {"text": Text}

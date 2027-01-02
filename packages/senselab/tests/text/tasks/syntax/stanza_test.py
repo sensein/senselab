@@ -4,8 +4,8 @@ from typing import Any
 
 import numpy
 import pytest
+from senselab.text.tasks.syntax import spacy_backend, stanza_backend  # noqa: F401 - declares the backends
 from senselab.text.tasks.syntax import stanza as worker
-from senselab.text.tasks.syntax import stanza_backend  # noqa: F401 - declares the backend
 from senselab.text.tasks.syntax.api import SyntaxParams
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -93,7 +93,7 @@ def test_backend_declares_an_isolated_stanza_env() -> None:
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("text.syntax::", "stanza::"))
+        if name.startswith(("text.syntax::", "spacy::", "stanza::"))
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
