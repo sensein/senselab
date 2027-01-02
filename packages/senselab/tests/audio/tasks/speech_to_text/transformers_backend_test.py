@@ -480,6 +480,61 @@ def test_merge_concatenates_tokens_in_window_order() -> None:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("timestamps", ["none", "word"])
+def test_a_single_segment_carries_no_speech_and_mean_token_entropy(timestamps: str) -> None:
+    """One segment carries `no_speech_prob` as scored and `token_entropy` as the mean over its non-special tokens."""
+    block = {
+        "tokens": [1, 2, 3],
+        "token_logprob": [-0.1, -0.2, -0.3],
+        "avg_logprob": -0.2,
+        "token_entropy": [0.4, 0.8, 1.2],
+        "no_speech_prob": 0.03,
+    }
+    out = {"text": " hello", "chunks": [{"text": " hello", "timestamp": (0.0, 0.5)}]}
+    t = hf.transcript(out, timestamps, CLOCK, 10**9, block, special_token_ids={3}, time_step_ns=WHISPER_FRAME_NS)
+    (segment,) = t.segments
+    assert segment.no_speech_prob == pytest.approx(0.03)
+    assert segment.token_entropy == pytest.approx((0.4 + 0.8) / 2)
+    assert segment.confidence == pytest.approx(numpy.exp(-0.2))
+    assert all(w.no_speech_prob is None and w.token_entropy is None for w in segment.children)
+    assert t.format == "transcript@3.2"
+
+
+@pytest.mark.logic
+def test_several_segments_carry_no_no_speech_or_entropy() -> None:
+    """At `segment` level the block is the whole item's, not one chunk's, so several segments get neither."""
+    block = {
+        "tokens": [1, 2],
+        "token_logprob": [-0.1, -0.2],
+        "avg_logprob": -0.15,
+        "token_entropy": [0.4, 0.8],
+        "no_speech_prob": 0.03,
+    }
+    t = hf.transcript(PIPE_OUT, "segment", CLOCK, 10**9, block, time_step_ns=WHISPER_FRAME_NS)
+    assert len(t.segments) == 2
+    assert all(s.no_speech_prob is None and s.token_entropy is None and s.confidence is None for s in t.segments)
+    assert t.format == "transcript@3.0"
+
+
+@pytest.mark.logic
+def test_a_block_with_only_special_tokens_gives_no_token_entropy() -> None:
+    """No non-special token: `avg_logprob` and the mean entropy are both undefined, and neither is made up."""
+    block = {
+        "tokens": [3],
+        "token_logprob": [-0.1],
+        "avg_logprob": None,
+        "token_entropy": [0.4],
+        "no_speech_prob": 0.03,
+    }
+    out = {"text": " hello", "chunks": []}
+    (segment,) = hf.transcript(
+        out, "none", CLOCK, 10**9, block, special_token_ids={3}, time_step_ns=WHISPER_FRAME_NS
+    ).segments
+    assert segment.token_entropy is None and segment.confidence is None
+    assert segment.no_speech_prob == pytest.approx(0.03)
+
+
+@pytest.mark.logic
 def test_capture_leaves_a_generate_that_refuses_the_flags_untouched() -> None:
     """The wrapper falls back to the plain call and is removed on exit."""
 
@@ -544,8 +599,20 @@ def test_blocks_of_calls_that_all_recorded_pair_with_their_items() -> None:
         pipe.model.generate([2], False)
     assert blocks.missed == 0
     first, second = (hf._block(blocks, [1, 2], own) for own in (slice(0, 1), slice(1, 3)))
-    assert first == blocks[0]
-    assert second == {"tokens": [1, 2], "token_logprob": [-0.5, -0.5], "avg_logprob": -0.5}
+    assert first == {
+        "tokens": [0],
+        "token_logprob": [-0.5],
+        "avg_logprob": -0.5,
+        "token_entropy": None,
+        "no_speech_prob": None,
+    }
+    assert second == {
+        "tokens": [1, 2],
+        "token_logprob": [-0.5, -0.5],
+        "avg_logprob": -0.5,
+        "token_entropy": None,
+        "no_speech_prob": None,
+    }
 
 
 @pytest.mark.logic
@@ -1145,6 +1212,15 @@ def test_a_long_recording_is_heard_in_pieces_cut_in_a_pause_and_has_their_times(
     second = (50 - cut) / 3
     assert starts == pytest.approx([0, cut / 3, 2 * cut / 3, cut, cut + second, cut + 2 * second])
     assert timed[-1].span.end_ns == 50 * S
+
+
+@pytest.mark.logic
+def test_the_decode_is_greedy_so_the_scored_logits_are_the_models_distribution() -> None:
+    """One beam, and no sampling setting: a tempered or beam-expanded decode would not give the model's own shares."""
+    pipe = _Hearing()
+    [out] = hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), [{"id": "a", "inputs": {"audio": _long(5, 3)}}], PARAMS)
+    assert "outputs" in out
+    assert pipe.settings["generate_kwargs"]["num_beams"] == 1 and "do_sample" not in pipe.settings["generate_kwargs"]
 
 
 @pytest.mark.logic

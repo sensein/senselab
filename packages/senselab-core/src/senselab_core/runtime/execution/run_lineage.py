@@ -63,6 +63,10 @@ class RunStep:
         """Return each list of the job's group that is absent or empty in the run."""
         return tuple(self.run.jobs.left_out(*self.job))
 
+    def asked(self) -> Job:
+        """Return the job."""
+        return self.job
+
 
 Gave = tuple[EntryAddress, str]
 """An entry and the output port of it that was read."""

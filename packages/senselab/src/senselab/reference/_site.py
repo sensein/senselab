@@ -20,12 +20,14 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
 
-from senselab._api.describe import COUNTS_NOTE
+from senselab._api.describe import COUNTS_NOTE, models
 from senselab._api.information import EXAMPLE_DATASET
+from senselab._api.information.diagrams import DIAGRAMS
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import env_lock
 from senselab.reference import _comparisons, _robustness
 from senselab.reference._catalog import MODALITIES, catalogue
+from senselab.reference._diagram import ran_flowchart
 from senselab.reference._render import fold, table
 
 SOURCES = "docs_site"
@@ -210,31 +212,39 @@ def _choosing(entry: Mapping[str, Any]) -> str:
     )
     models = table(
         [
-            "Model",
-            "Backends",
+            "Name",
+            "Default",
             "License",
             "Commercial use",
             "Runs by default",
-            "Gated",
+            "Sign-up",
+            "GPU",
+            "What it gives",
             "Longest input",
-            "Default model",
+            "Backends",
+            "Model",
         ],
         [
             (
-                f"`{m['ref']}`",
-                ", ".join(m["backends"]),
+                f"`{m['name']}`",
+                "yes" if m["default"] else "",
                 "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
                 m["license"]["commercial_use"],
-                "refused until you allow it" if m["id"] in entry["refused_by_default"] else "yes",
-                "yes" if m["license"]["gated"] else "no",
+                "refused until you allow it" if m["refused"] else "yes",
+                "needed" if m["license"]["gated"] else "no",
+                m["gpu"],
+                m["gives"],
                 "-" if m["max_input_s"] is None else f"{m['max_input_s']:g} s",
-                "yes" if m["default"] else "",
+                ", ".join(m["backends"]),
+                f"`{m['ref']}`",
             )
             for m in entry["models"]
         ],
     )
     pick = (
-        "The model picks the backend: pass `model=` with a model as the table below writes it. Among backends that "
+        f"Name a model as `model=sl.{entry['name']}.models.<name>`, or give its id and commit as the last column of "
+        f"the table below writes it; `print(sl.{entry['name']}.models)` shows the table in short. The model picks the "
+        "backend: among backends that "
         "serve the model, the first listed runs, unless the execution profile's `stack_preferences` name another "
         "([Concepts](../concepts.html#choosing-a-backend))."
     )
@@ -320,7 +330,9 @@ def _glance(entry: Mapping[str, Any], compared: str) -> str:
     else:
         alone = any(b["companions"] for b in entry["backends"])
         no_choice = "none to choose; a backend loads its own, listed below" if alone else "this task loads no model"
-        used = "none, so name one" if entry["models"] else no_choice
+        needs_none = next((b["name"] for b in entry["backends"] if not b["models"]), None)
+        unnamed = f"none; without one, `{needs_none}` runs, which needs no model" if needs_none else "none, so name one"
+        used = unnamed if entry["models"] else no_choice
     facts = {
         "Runs on": ", ".join(name for device, name in DEVICES.items() if device in devices),
         "Default model": used,
@@ -522,6 +534,12 @@ def recorded_output(path: Path, source: str, tasks: Mapping[str, Mapping[str, An
     return "\n\n".join(part for part in (ran, output) if part)
 
 
+def _stale(run: Mapping[str, Any], source: str) -> bool:
+    """Return whether the record `run` is of another example source than `source`, or of another dataset revision."""
+    made_from = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    return bool(run["example_sha256"] != made_from or run["dataset"]["revision"] != EXAMPLE_DATASET[1])
+
+
 def _recorded(path: Path, source: str, tasks: Mapping[str, Mapping[str, Any]]) -> tuple[str, str]:
     """Return what ran and the output of the record at `path` of the example `source`, as this build may show them.
 
@@ -535,10 +553,7 @@ def _recorded(path: Path, source: str, tasks: Mapping[str, Mapping[str, Any]]) -
     if not path.is_file():
         return "", "_Its output has not been recorded in this build._"
     run = json.loads(path.read_text("utf-8"))
-    if (
-        run["example_sha256"] != hashlib.sha256(source.encode("utf-8")).hexdigest()
-        or run["dataset"]["revision"] != EXAMPLE_DATASET[1]
-    ):
+    if _stale(run, source):
         return "", "_Its last recorded output is stale: it was made from another version of this example or dataset._"
     ci_run = run.get("ci_run")
     if ci_run and _CI_RUN.fullmatch(str(ci_run)):
@@ -686,7 +701,7 @@ def pipelines_section(root: Path, document: Mapping[str, Any]) -> str:
 
 {p["steps"]}
 
-{_code(p["diagram"], "mermaid")}
+{_plan_and_run(root, p)}
 
 **Tasks it uses:** {used}
 
@@ -711,6 +726,38 @@ Input: {inputs}.
 {fold("For developers: the exact graph", _code(p["listing"], "text"))}"""
         )
     return "\n\n".join(sections)
+
+
+def _plan_and_run(root: Path, pipeline: Mapping[str, Any]) -> str:
+    """Return the diagram of `pipeline`, and beside it that of its recorded run, where a current one has provenance."""
+    name = pipeline["name"]
+    plan = _code(pipeline["diagram"], "mermaid")
+    example = root / SOURCES / EXAMPLES / f"{PIPELINE_EXAMPLE}{name}.py"
+    source = example.read_text("utf-8") if example.is_file() else ""
+    path = record_path(root, example.stem, source)
+    run = json.loads(path.read_text("utf-8")) if path.is_file() else {}
+    if not run.get("provenance") or run["returncode"] != 0 or _stale(run, source):
+        return plan
+    try:
+        ran = _code(ran_flowchart(run["provenance"], DIAGRAMS[name], name), "mermaid")
+    except ValueError:  # the run has a step the diagram does not name
+        return plan
+    return f"""<div class="side-by-side" markdown="1">
+<div markdown="1">
+
+**The plan**
+
+{plan}
+
+</div>
+<div markdown="1">
+
+**What ran**, from the provenance of the run below
+
+{ran}
+
+</div>
+</div>"""
 
 
 def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
@@ -795,6 +842,7 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
     includes: dict[str, Callable[[], str]] = {
         "quickstart": lambda: _code((source / "quickstart.py").read_text("utf-8")),
         "question_cards": lambda: question_cards(found_document),
+        "models": lambda: f"```text\n{models('audio.speech_to_text')}\n```",
         "first_example": lambda: first_example(entries),
         "tasks": lambda: tasks_index(entries),
         "backends": lambda: backends_by_device(entries),

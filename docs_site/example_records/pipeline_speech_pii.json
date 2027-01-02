@@ -118,10 +118,154 @@
             "reused": null
         }
     ],
-    "started": "2026-12-30T19:26:28+00:00",
-    "seconds": 389.0,
-    "senselab_commit": "6df69bce224f191ea4ecaa5c2d4e7cf54a68a4c7",
-    "source_commit": "6df69bce224f191ea4ecaa5c2d4e7cf54a68a4c7",
+    "provenance": {
+        "steps": {
+            "mask": {
+                "task": "audio.mask_spans",
+                "model": null,
+                "runs": 1
+            },
+            "demux": {
+                "task": "multimodal.demux",
+                "model": null,
+                "runs": 1
+            },
+            "redact": {
+                "task": "audio.redact",
+                "model": null,
+                "runs": 1
+            },
+            "pii": {
+                "task": "text.pii_spans",
+                "model": "google/gemma-4-31B-it-qat-w4a16-ct",
+                "runs": 1
+            },
+            "align": {
+                "task": "audio.align",
+                "model": "Qwen/Qwen3-ForcedAligner-0.6B",
+                "runs": 1
+            },
+            "rate": {
+                "task": "signal.resample",
+                "model": null,
+                "runs": 1
+            },
+            "mono": {
+                "task": "signal.channels",
+                "model": null,
+                "runs": 1
+            },
+            "asr": {
+                "task": "audio.speech_to_text",
+                "model": "openai/whisper-large-v3-turbo",
+                "runs": 1
+            },
+            "unwritten": {
+                "task": "audio.unwritten_speech",
+                "model": null,
+                "runs": 1
+            },
+            "turns": {
+                "task": "audio.diarize",
+                "model": "nvidia/diar_streaming_sortformer_4spk-v2",
+                "runs": 1
+            }
+        },
+        "arrows": [
+            [
+                "demux",
+                "mask"
+            ],
+            [
+                "redact",
+                "mask"
+            ],
+            [
+                "unwritten",
+                "mask"
+            ],
+            [
+                "input.video",
+                "demux"
+            ],
+            [
+                "demux",
+                "redact"
+            ],
+            [
+                "pii",
+                "redact"
+            ],
+            [
+                "align",
+                "redact"
+            ],
+            [
+                "align",
+                "pii"
+            ],
+            [
+                "rate",
+                "align"
+            ],
+            [
+                "asr",
+                "align"
+            ],
+            [
+                "mono",
+                "rate"
+            ],
+            [
+                "demux",
+                "mono"
+            ],
+            [
+                "rate",
+                "asr"
+            ],
+            [
+                "align",
+                "unwritten"
+            ],
+            [
+                "turns",
+                "unwritten"
+            ],
+            [
+                "rate",
+                "turns"
+            ],
+            [
+                "mask",
+                "output.audio"
+            ],
+            [
+                "unwritten",
+                "output.gaps"
+            ],
+            [
+                "mask",
+                "output.masked"
+            ],
+            [
+                "unwritten",
+                "output.overlaps"
+            ],
+            [
+                "pii",
+                "output.spans"
+            ],
+            [
+                "align",
+                "output.transcript"
+            ]
+        ]
+    },
+    "started": "2026-12-30T22:32:45+00:00",
+    "seconds": 9.6,
+    "senselab_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
+    "source_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
     "dirty": false,
     "dataset": {
         "repo": "sensein/senselab-examples",

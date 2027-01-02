@@ -302,6 +302,32 @@ def test_a_decoded_kernel_value_is_refused_and_its_wire_form_compares_under_its_
 
 
 @pytest.mark.logic
+def test_a_transcript_with_whisper_scores_compares_under_its_rules() -> None:
+    """`no_speech_prob` compares as a probability and `token_entropy` as a value; a score on one side only differs."""
+
+    def scored(no_speech: float, entropy: float) -> Transcript:
+        return Transcript(
+            segments=(TranscriptNode(text="a", no_speech_prob=no_speech, token_entropy=entropy),), language="en"
+        )
+
+    def plain() -> Transcript:
+        return Transcript(segments=(TranscriptNode(text="a"),), language="en")
+
+    within = compare(
+        {"t": wire_form(scored(0.02, 0.8), READER)}, {"t": wire_form(scored(0.0, 0.9), READER)}, THRESHOLDS
+    )
+    assert within.agree and within.differences == ()
+    beyond = compare({"t": wire_form(scored(1.0, 2.0), READER)}, {"t": wire_form(scored(0.0, 0.8), READER)}, THRESHOLDS)
+    assert beyond.paths == ("t.segments[0].no_speech_prob", "t.segments[0].token_entropy")
+    absent = compare({"t": wire_form(scored(0.02, 0.8), READER)}, {"t": wire_form(plain(), READER)}, THRESHOLDS)
+    assert not absent.agree and absent.paths == (
+        "t.format",
+        "t.segments[0].no_speech_prob",
+        "t.segments[0].token_entropy",
+    )
+
+
+@pytest.mark.logic
 def test_packaged_thresholds_cover_every_rule_and_a_run_config_overrides_one(tmp_path: Path) -> None:
     """The packaged run config names every threshold a rule reads; a user's run config replaces one bound of one."""
     packaged = RunConfigFile.load().thresholds

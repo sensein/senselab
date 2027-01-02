@@ -26,10 +26,11 @@ def test_every_worker_that_runs_vllm_in_process_launches_with_spawn() -> None:
         for b in REGISTRY.backends(t.name)
         if b.env.kind == "isolated" and _pins_vllm(b.env.name)
     ]
-    assert [f"{b.task}/{b.name}" for b in engines] == [
-        "video.localize_events/vllm",
-        "video.localize_events/glimmer",
+    assert sorted(f"{b.task}/{b.name}" for b in engines) == [
+        "text.judge_masking/glimmer",
         "video.describe_scene/vllm",
+        "video.localize_events/glimmer",
+        "video.localize_events/vllm",
     ]
     for found in engines:
         assert launch("/env/bin/python", worker_variables(found, {})).variables["VLLM_WORKER_MULTIPROC_METHOD"] == (

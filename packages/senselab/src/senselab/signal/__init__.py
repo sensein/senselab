@@ -90,6 +90,44 @@ __all__ = [
 
 if TYPE_CHECKING:
     from senselab._api.generated import signal as _namespace
+    from senselab._api.generated import _signal_above_background as above_background
+    from senselab._api.generated import _signal_activity as activity
+    from senselab._api.generated import _signal_background_level as background_level
+    from senselab._api.generated import _signal_changes as changes
+    from senselab._api.generated import _signal_channels as channels
+    from senselab._api.generated import _signal_concatenate as concatenate
+    from senselab._api.generated import _signal_crop as crop
+    from senselab._api.generated import _signal_detect_peaks as detect_peaks
+    from senselab._api.generated import _signal_envelope as envelope
+    from senselab._api.generated import _signal_event_rhythm as event_rhythm
+    from senselab._api.generated import _signal_filter as filter
+    from senselab._api.generated import _signal_group_embeddings as group_embeddings
+    from senselab._api.generated import _signal_impute as impute
+    from senselab._api.generated import _signal_loudness as loudness
+    from senselab._api.generated import _signal_mask_by_label as mask_by_label
+    from senselab._api.generated import _signal_mel_filter_bank as mel_filter_bank
+    from senselab._api.generated import _signal_merge_windows as merge_windows
+    from senselab._api.generated import _signal_mix as mix
+    from senselab._api.generated import _signal_not_requested as not_requested
+    from senselab._api.generated import _signal_pad as pad
+    from senselab._api.generated import _signal_place as place
+    from senselab._api.generated import _signal_qc as qc
+    from senselab._api.generated import _signal_reduce as reduce
+    from senselab._api.generated import _signal_regularize as regularize
+    from senselab._api.generated import _signal_resample as resample
+    from senselab._api.generated import _signal_rescale as rescale
+    from senselab._api.generated import _signal_segment as segment
+    from senselab._api.generated import _signal_select_embeddings as select_embeddings
+    from senselab._api.generated import _signal_select_rows as select_rows
+    from senselab._api.generated import _signal_spans as spans
+    from senselab._api.generated import _signal_spectrogram as spectrogram
+    from senselab._api.generated import _signal_spectrum as spectrum
+    from senselab._api.generated import _signal_stack as stack
+    from senselab._api.generated import _signal_summarize as summarize
+    from senselab._api.generated import _signal_synchronize as synchronize
+    from senselab._api.generated import _signal_synchrony as synchrony
+    from senselab._api.generated import _signal_track_movement as track_movement
+    from senselab._api.generated import _signal_windows as windows
 
     AboveBackground = _namespace.AboveBackground
     Activity = _namespace.Activity
@@ -129,44 +167,6 @@ if TYPE_CHECKING:
     Synchrony = _namespace.Synchrony
     TrackMovement = _namespace.TrackMovement
     Windows = _namespace.Windows
-    above_background = _namespace.above_background
-    activity = _namespace.activity
-    background_level = _namespace.background_level
-    changes = _namespace.changes
-    channels = _namespace.channels
-    concatenate = _namespace.concatenate
-    crop = _namespace.crop
-    detect_peaks = _namespace.detect_peaks
-    envelope = _namespace.envelope
-    event_rhythm = _namespace.event_rhythm
-    filter = _namespace.filter
-    group_embeddings = _namespace.group_embeddings
-    impute = _namespace.impute
-    loudness = _namespace.loudness
-    mask_by_label = _namespace.mask_by_label
-    mel_filter_bank = _namespace.mel_filter_bank
-    merge_windows = _namespace.merge_windows
-    mix = _namespace.mix
-    not_requested = _namespace.not_requested
-    pad = _namespace.pad
-    place = _namespace.place
-    qc = _namespace.qc
-    reduce = _namespace.reduce
-    regularize = _namespace.regularize
-    resample = _namespace.resample
-    rescale = _namespace.rescale
-    segment = _namespace.segment
-    select_embeddings = _namespace.select_embeddings
-    select_rows = _namespace.select_rows
-    spans = _namespace.spans
-    spectrogram = _namespace.spectrogram
-    spectrum = _namespace.spectrum
-    stack = _namespace.stack
-    summarize = _namespace.summarize
-    synchronize = _namespace.synchronize
-    synchrony = _namespace.synchrony
-    track_movement = _namespace.track_movement
-    windows = _namespace.windows
 
 
 def __getattr__(name: str) -> Any:

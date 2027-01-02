@@ -24,17 +24,17 @@ __all__ = [
 
 if TYPE_CHECKING:
     from senselab._api.generated import labels as _namespace
+    from senselab._api.generated import _labels_check_rules as check_rules
+    from senselab._api.generated import _labels_entrainment as entrainment
+    from senselab._api.generated import _labels_floor_transfers as floor_transfers
+    from senselab._api.generated import _labels_membership as membership
+    from senselab._api.generated import _labels_overlaps as overlaps
 
     CheckRules = _namespace.CheckRules
     Entrainment = _namespace.Entrainment
     FloorTransfers = _namespace.FloorTransfers
     Membership = _namespace.Membership
     Overlaps = _namespace.Overlaps
-    check_rules = _namespace.check_rules
-    entrainment = _namespace.entrainment
-    floor_transfers = _namespace.floor_transfers
-    membership = _namespace.membership
-    overlaps = _namespace.overlaps
 
 
 def __getattr__(name: str) -> Any:

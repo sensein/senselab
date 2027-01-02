@@ -93,6 +93,11 @@ html .md-typeset .start li, html .md-typeset .glance li { margin-inline: 0; }
 .md-typeset details { font-size: inherit; background-color: var(--senselab-card); }
 .md-typeset details > summary { background-color: transparent; }
 
+/* Two diagrams beside each other, one below the other where there is no room. */
+.md-typeset .side-by-side { display: flex; flex-wrap: wrap; gap: 1.2rem; }
+.md-typeset .side-by-side > div { flex: 1 1 16rem; min-width: 0; }
+.md-typeset .side-by-side .mermaid { overflow-x: auto; }
+
 .md-typeset .as-markdown { margin-top: 3rem; font-size: 0.8em; }
 
 /* Reference: the signature of an object, then its text. */

@@ -12,7 +12,6 @@ import pytest
 from senselab._api.packaged import CATALOGUE, PACKAGED
 from senselab.audio.tasks import clearvoice as shared
 from senselab.audio.tasks.enhancement import clearvoice as cv
-from senselab.audio.tasks.enhancement import speechbrain as sf
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -78,7 +77,7 @@ def test_backend_serves_the_frcrn_model_in_the_clearvoice_env() -> None:
     assert spec.version == "1"
     entry = CATALOGUE.entry(cv.MODEL_ID)
     assert list(entry.backends) == ["clearvoice"] and list(entry.stacks) == ["clearvoice"]
-    assert CATALOGUE.default("audio.enhance").id == sf.MODEL_ID
+    assert CATALOGUE.default("audio.enhance").id == cv.MODEL_ID
     placed = resolve_execution(
         REGISTRY.spec("audio.enhance"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE
     )

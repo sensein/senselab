@@ -166,8 +166,8 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.default("text.classify").id == TEXT_CLASSIFY_MODELS[0]
     assert [catalogue.entry(m).license.commercial_use for m in TEXT_CLASSIFY_MODELS] == ["yes", "unknown"]
     assert catalogue.entry(ENHANCE_MODEL).license.commercial_use == "yes"
-    assert catalogue.default("audio.enhance").id == ENHANCE_MODEL
-    assert catalogue.entry(FRCRN_MODEL).tasks == ("audio.enhance",)
+    assert catalogue.default("audio.enhance").id == FRCRN_MODEL
+    assert catalogue.entry(ENHANCE_MODEL).tasks == ("audio.enhance",)
     assert catalogue.entry(FRCRN_MODEL).backends == ("clearvoice",)
     assert catalogue.entry(FRCRN_MODEL).license.expression == "Apache-2.0"
     assert catalogue.default("audio.separate").id == SEPARATE_MODEL
