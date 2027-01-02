@@ -1,4 +1,13 @@
 # The multi-line code examples the docs pages show, by task name, a comparison and a check of tools, and the packaged pipeline's template.
+audio.convert_voice: |
+  import senselab as sl
+
+  # Ask the person whose voice the references hold first. The model's license adds a condition to the MIT text:
+  # read it at https://github.com/bshall/knn-vc before you allow it.
+  vocoder = "https://github.com/bshall/knn-vc/releases/download/v0.1/prematch_g_02500000.pt"
+  sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={vocoder})))
+  # All recordings are mono at 16 kHz.
+  converted = sl.audio.convert_voice("speech.wav", ["target_1.wav", "target_2.wav"]).outputs["converted"]
 audio.diarize: |
   from huggingface_hub import hf_hub_download
 
