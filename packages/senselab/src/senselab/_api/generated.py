@@ -152,6 +152,7 @@ import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
 import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.clairic_backend
+import senselab.text.tasks.pii_spans.gliner_backend
 import senselab.text.tasks.conversation.turns
 import senselab.text.tasks.conversation.dialogue_acts
 import senselab.text.tasks.conversation.dialogue_acts_rules
@@ -166,6 +167,8 @@ import senselab.text.tasks.judge_masking.api
 import senselab.text.tasks.judge_masking.language_model_backend
 import senselab.text.tasks.judge_masking.glimmer_backend
 import senselab.text.tasks.judge_masking.clef_backend
+import senselab.text.tasks.pii_patterns.api
+import senselab.text.tasks.pii_patterns.patterns_backend
 import senselab.text.tasks.syntax.api
 import senselab.text.tasks.syntax.spacy_backend
 import senselab.text.tasks.syntax.stanza_backend
@@ -11561,6 +11564,7 @@ class text:
             Gemma4_31B: str
             Clairic: str
             ClairicFlash: str
+            GLiNERPII: str
 
         models = _Models("text.pii_spans")
 
@@ -11665,10 +11669,22 @@ class text:
               `backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). Every
               query holds the whole text, so time and memory grow with its length and with `max_items`; long
               texts are not measured.
-            - On cuda, `clairic` and `clairic-flash` may not be reproducible: another run may answer the
-              same input differently, by how much is not known.
+            - The `gliner` backend finds no organizations or health conditions, and it is not asked for
+              ages, so an age over 89 is not found as one. A span of more than 12 words and punctuation
+              marks, such as a long web address, is not found. It reads a long text in overlapping windows
+              of the model's own length.
+            - `gliner` refuses a `profile` with a category outside the packaged one's, or with none that it
+              finds. It takes no guidance from it.
+            - The accuracy of the `gliner` backend is not evaluated.
+            - Positions count the characters of the text in the Unicode form NFC, where a letter and its
+              accent are one character. To cut your own text by them, first use
+              `unicodedata.normalize("NFC", text)`.
+            - On cuda, `clairic`, `clairic-flash` and `gliner` may not be reproducible: another run may
+              answer the same input differently, by how much is not known.
             - The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an
-              overlapping span of another category, which names both.
+              overlapping span of another category, which names both; `ORGANIZATION_not_looked_for`, 1 when
+              the backend finds no organizations; `CONDITION_not_looked_for`, 1 when the backend finds no
+              health conditions.
 
         Args:
             text: The text to search, such as the text of a transcript.
@@ -12656,6 +12672,127 @@ class text:
             instruction=instruction,
             kinds=kinds,
             placeholder=placeholder,
+            backend_params=backend_params,
+        )(text)
+
+    class PiiPatterns(ConfiguredTask):
+        """Find private details by their form, with no model; names, places and much else are not found.
+
+        The configured, immutable task text.pii_patterns v1 (transform): text -> spans.
+        `help(senselab.text.pii_patterns)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.pii_patterns"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "text.PiiPatterns":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.pii_patterns")
+    def pii_patterns(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Find private details by their form, with no model; names, places and much else are not found.
+
+        Limits:
+            - It does not find names, places, organizations, health conditions or other identifying details,
+              dates in words or years, ZIP codes, card numbers, or bare ten-digit numbers. It is never
+              enough alone to make a text safe to share.
+            - It finds e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with
+              separators, such as 617-555-0142, US social security numbers written 123-45-6789 or 123 45
+              6789, dates written 4/5/1971 or 1971-04-05, and a number after a label such as `MRN` or
+              `account number`, over all its groups of digits. IPv6 addresses, other telephone forms, other
+              labels, and other numbers without a label are not found.
+            - It finds ages over 89 only in these phrasings: `94 years old`, `94 years of age`, `94 yrs
+              old`, `94 y/o`, `aged 94`, `turned 94`, `I am 94` and `she is 94`, `over 94`, `in her late
+              nineties`, and the same with the number in words. Another phrasing, such as `94 last May`, is
+              not found.
+            - The labels and the age phrases are English.
+            - Its spans are of the type and categories of those of `text.pii_spans`, so `audio.redact` takes
+              either. No tool joins two such results: to mask a recording by both, give `audio.redact` one
+              of them, then give its masked audio to `audio.redact` again with the other.
+            - Its accuracy is not evaluated.
+            - Positions count the characters of the text in the Unicode form NFC, where a letter and its
+              accent are one character. To cut your own text by them, first use
+              `unicodedata.normalize("NFC", text)`.
+            - The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an
+              overlapping span of another category, which names both; `PERSON_not_looked_for`, 1 for a text
+              with words: no name is found; `LOCATION_not_looked_for`, 1 for a text with words: no place is
+              found; `ORGANIZATION_not_looked_for`, 1 for a text with words: no organization is found;
+              `CONDITION_not_looked_for`, 1 for a text with words: no health condition is found;
+              `OTHER_not_looked_for`, 1 for a text with words: no other identifying detail is found.
+
+        Args:
+            text: The text to search, such as the text of a transcript.
+
+        Outputs:
+            spans: The stretches of a text that have the form of a contact detail, an identifying number, a
+                numeric date or an age over 89, each with its category and a score. Names and places are not
+                among them.
+
+        `senselab.describe("text.pii_patterns")` has every setting, with its default and range.
+
+        Run `text.PiiPatterns` on the inputs: exactly `text.PiiPatterns(model, **params)(...)`.
+        """
+        return _text_PiiPatterns(
+            model,
             backend_params=backend_params,
         )(text)
 
@@ -15923,6 +16060,7 @@ _text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
 _text_JudgeMasking = text.JudgeMasking
+_text_PiiPatterns = text.PiiPatterns
 _text_PiiSpans = text.PiiSpans
 _text_Syntax = text.Syntax
 _text_TurnMarkers = text.TurnMarkers
@@ -16039,6 +16177,7 @@ _text_decide = text.decide
 _text_dialogue_acts = text.dialogue_acts
 _text_disfluencies = text.disfluencies
 _text_judge_masking = text.judge_masking
+_text_pii_patterns = text.pii_patterns
 _text_pii_spans = text.pii_spans
 _text_syntax = text.syntax
 _text_turn_markers = text.turn_markers

@@ -31,6 +31,13 @@ envs:
     - torch>=2.8,<2.9
     - accelerate>=1.0
     - compressed-tensors>=0.15
+  gliner:
+    python: '3.13'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - gliner>=0.2
+    - transformers>=4.40
+    - torch>=2.8,<2.9
   clairic:
     python: '3.12'
     max_cuda: [13, 0]

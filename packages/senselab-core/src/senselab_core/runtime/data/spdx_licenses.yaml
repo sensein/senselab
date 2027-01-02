@@ -68,6 +68,18 @@ groups:
   use_conditions: true
   ids: [LicenseRef-SAM]
 - derivation: >-
+    The NVIDIA Open Model License Agreement (last modified 2025-10-24): use, copies, derivative models and
+    distribution are allowed, commercial use with them, on conditions on use (`use_conditions`): use consistent
+    with NVIDIA's Trustworthy AI terms (no use against the law, such as illegal surveillance, collection of biometric
+    data or harassment), and the license ends when a guardrail of the model is bypassed without a like one, or on
+    patent or copyright litigation over the model. A distribution carries the agreement and a notice naming it.
+    NVIDIA claims no ownership of outputs.
+  commercial_use: true
+  copyleft: none
+  attribution: true
+  use_conditions: true
+  ids: [LicenseRef-NVIDIA-Open-Model-License]
+- derivation: >-
     Strong copyleft: a work that incorporates or is derived from the licensed work is distributed under the same
     license. CC-BY-SA-4.0 carries the same share-alike condition. Commercial use is allowed.
   commercial_use: true

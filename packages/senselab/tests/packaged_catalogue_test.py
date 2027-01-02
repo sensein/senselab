@@ -155,7 +155,7 @@ def test_packaged_catalogue_loads() -> None:
         + CLEF_MODELS
         + ALIGN_MODELS
         + ROLE_MODELS
-        + (ACTIVE_SPEAKER_MODEL, SPEECH_PROBABILITY_MODEL)
+        + (ACTIVE_SPEAKER_MODEL, SPEECH_PROBABILITY_MODEL, "nvidia/gliner-PII")
     )
     for task in ("audio.speech_to_text", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS

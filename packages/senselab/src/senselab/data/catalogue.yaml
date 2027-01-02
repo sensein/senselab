@@ -426,6 +426,20 @@ entries:
     source: Cloudflare/clairic-flash README.md at 36ad68b999560f56b57ef16a22180f8cb83c6d77
     verified: {date: 2026-12-28, how: hf-card}
     gated: false
+- id: nvidia/gliner-PII
+  name: GLiNERPII
+  gives: names, places, dates, contact details, and identifying numbers marked by a small PII model (0.6B)
+  revision: bd23e8ef4425fd04e34c5204ab49ffaa706eae79
+  tasks: [text.pii_spans]
+  backends: [gliner]
+  stacks: [gliner]
+  default_for: []
+  languages: [en]
+  license:
+    expression: LicenseRef-NVIDIA-Open-Model-License
+    source: nvidia/gliner-PII README.md at bd23e8ef4425fd04e34c5204ab49ffaa706eae79 (license_name nvidia-open-model-license), and the NVIDIA Open Model License Agreement of 2025-10-24 at https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+    verified: {date: 2027-01-01, how: manual}
+    gated: false
 - id: https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
   name: SpacyEnglish
   gives: words of English text with their parts of speech and dependency relations, and sentence boundaries
