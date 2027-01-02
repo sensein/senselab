@@ -12494,14 +12494,15 @@ class text:
               for English, for computers with little memory. It pools the first token, does not normalize,
               takes 8192 tokens, and asks no instruction.
             - Qwen/Qwen3-Embedding-0.6B (70.5, 64.3) is multilingual, pools the last token, normalizes, and
-              takes 32768 tokens. Its authors advise `Instruct: Given a web search query, retrieve relevant
-              passages that answer the query\nQuery:` before search queries only. Its paper lists MS MARCO,
-              whose terms are non-commercial, among the training data, so it is refused until you accept it:
+              takes 32768 tokens. Its authors advise an `instruction` before search queries only: `Instruct:
+              Given a web search query, retrieve relevant passages that answer the query`, a line break, and
+              `Query:`. Its paper lists MS MARCO, whose terms are non-commercial, among the training data,
+              so it is refused until you accept it:
               `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"Qwen/Qwen3-Embedding-0.6B"})))`.
             - microsoft/harrier-oss-v1-270m (67.7, 66.5) is multilingual, pools the last token, normalizes,
-              and takes 32768 tokens. Its authors say queries need `Instruct: <the task in one
-              sentence>\nQuery: ` before them, and documents nothing. The leaderboard lists MS MARCO among
-              its training data, so it is refused until you accept it:
+              and takes 32768 tokens. Its authors say queries need an `instruction`: `Instruct: ` and the
+              task in one sentence, a line break, and `Query: `; documents need nothing. The leaderboard
+              lists MS MARCO among its training data, so it is refused until you accept it:
               `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"microsoft/harrier-oss-v1-270m"})))`.
             - sentence-transformers/all-MiniLM-L6-v2 (59.0) is for English, takes 256 tokens and normalizes
               its mean over the tokens. Its card names training data with non-commercial terms, so it is
