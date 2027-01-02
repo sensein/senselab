@@ -69,7 +69,13 @@ def test_words_that_contradict_each_other_or_were_not_read_are_refused(bad: dict
 
 def test_a_plan_has_one_line_that_names_each_model_once_by_kind() -> None:
     """Open data is not told."""
-    models = {"o/a": RESTRICTED, "o/b": OPEN, "o/c": PARTLY, "o/d": None, "o/e": RESTRICTED}
+    models: dict[str, dict[str, Any] | None] = {
+        "o/a": RESTRICTED,
+        "o/b": OPEN,
+        "o/c": PARTLY,
+        "o/d": None,
+        "o/e": RESTRICTED,
+    }
     told = [(name, None if fields is None else _found(fields)) for name, fields in models.items()]
     line = training_line([*told, *told])
     assert line.startswith(
