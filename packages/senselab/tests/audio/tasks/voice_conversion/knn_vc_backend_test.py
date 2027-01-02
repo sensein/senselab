@@ -15,6 +15,9 @@ from senselab.audio.tasks.voice_conversion.settings import packaged
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.providers import HostState, Loader
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.faults import ContentFault
 
@@ -184,6 +187,17 @@ def test_backend_serves_both_vocoders_with_the_pinned_encoder() -> None:
     encoder = kb.ENCODER_PIN.removeprefix("url:").split("#sha256=")
     assert CATALOGUE.entry(encoder[0]).revision == encoder[1]
     assert CATALOGUE.default("audio.convert_voice").id == kb.PREMATCHED_MODEL
+
+
+@pytest.mark.contract
+def test_the_host_load_is_given_the_encoder() -> None:
+    """The init of the host state, and of the state its spec rebuilds, names the backend's companion."""
+    (spec,) = REGISTRY.backends("audio.convert_voice")
+    env = EnvHandle(python="python", python_version="3", lock_sha=None, wheel_set=None, torch_index=None, lock=None)
+    loader = Loader(spec, env, None, "cpu", ExecutionProfile.load())
+    state = HostState.of_loader(loader)
+    for each in (state, HostState.of(state.spec)):
+        assert each.init["companions"]["encoder"]["id"] == kb.ENCODER_PIN.removeprefix("url:").split("#")[0]
 
 
 @pytest.mark.contract

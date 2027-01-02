@@ -140,23 +140,25 @@ class Loader:
 
 @dataclass(frozen=True)
 class HostState:
-    """What a host backend's loaded state is: its backend module, its key (`host_model_key`) and its model's init."""
+    """What a host backend's loaded state is: its backend module, key (`host_model_key`), model and companions."""
 
     module: str
     key: ModelKey
     model: dict[str, str] | None
+    companions: dict[str, dict[str, str]] | None = None
 
     @classmethod
     def of_loader(cls, loader: Loader) -> "HostState":
         """Return the state `loader` loads."""
         init = worker_init(loader.backend, loader.model, loader.device)
         key = host_model_key(loader.backend, loader.env, loader.model, loader.device)
-        return cls(module=loader.backend.worker, key=key, model=init.get("model"))
+        return cls(module=loader.backend.worker, key=key, model=init.get("model"), companions=init.get("companions"))
 
     @property
     def spec(self) -> dict[str, Any]:
         """The provided field's JSON spec (`of` rebuilds it)."""
-        return {"host": {"module": self.module, "key": list(self.key), "model": self.model}}
+        held = {"module": self.module, "key": list(self.key), "model": self.model}
+        return {"host": held | ({} if self.companions is None else {"companions": self.companions})}
 
     @classmethod
     def of(cls, spec: Mapping[str, Any]) -> "HostState":
@@ -168,7 +170,13 @@ class HostState:
         try:
             given = spec["host"]
             key, model = tuple(given["key"]), given["model"]
-            found = cls(module=str(given["module"]), key=key, model=None if model is None else dict(model))
+            companions = given.get("companions")
+            found = cls(
+                module=str(given["module"]),
+                key=key,
+                model=None if model is None else dict(model),
+                companions=None if companions is None else dict(companions),
+            )
         except (KeyError, TypeError) as err:
             raise ValueError(f"a provided field's spec names no host state: {err}") from None
         check_model_key(found.key)
@@ -176,9 +184,10 @@ class HostState:
 
     @property
     def init(self) -> dict[str, Any]:
-        """The backend's init: the key's device and, when there is a model, the model and the key's dtype."""
+        """The backend's init: the key's device, the model and dtype when there is a model, and any companions."""
         _, _, device, dtype = self.key
-        return {"device": device} if self.model is None else {"device": device, "dtype": dtype, "model": self.model}
+        named = {} if self.model is None else {"dtype": dtype, "model": self.model}
+        return {"device": device, **named, **({} if self.companions is None else {"companions": self.companions})}
 
 
 @functools.cache
