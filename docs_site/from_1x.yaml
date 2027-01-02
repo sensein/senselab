@@ -140,9 +140,10 @@ rows:
   status: renamed or merged
 - area: Voice activity
   1x: frame-level speech probabilities
-  tasks: []
-  status: not planned yet
-  note: audio.scene_quality gives a per-frame speech probability from Brouhaha.
+  tasks: [audio.speech_probability]
+  in_2x: Silero VAD, one value per 32 ms
+  status: renamed or merged
+  note: audio.scene_quality also gives a per-frame speech probability from Brouhaha.
 - area: Voice activity
   1x: qc_voice_activity_detection
   tasks: []
@@ -497,9 +498,9 @@ rows:
   status: renamed or merged
 - area: Other
   1x: PII detection rules cascade (rules.py)
-  tasks: [text.pii_spans]
+  tasks: [text.pii_patterns]
   status: partial
-  note: The `rules` backend has the patterns of 1.x. It has no names, places, organizations, professions, gazetteers, NER or demographics.
+  note: Has the patterns of 1.x. It has no names, places, organizations, professions, gazetteers, NER or demographics.
 - area: Other
   1x: GLiNER PII (nvidia/gliner-pii)
   tasks: [text.pii_spans]

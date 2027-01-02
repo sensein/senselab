@@ -39,6 +39,7 @@ NAMES = {
     "audio.enhance": ["SepFormer"],
     "audio.scene_quality": ["Brouhaha"],
     "audio.speaker_roles": ["WhisperChildAdult", "VTC2"],
+    "audio.speech_probability": ["SileroVAD"],
     "audio.speech_to_text": ["WhisperLargeV3Turbo", "CrisperWhisper2Turbo", "CanaryQwen", "Qwen3ASR", "PaskettiWord"],
     "audio.turn_taking": ["VAPEnglish"],
     "audio.vocal_affect": ["OdysseyWavLM"],

@@ -1,11 +1,11 @@
-"""The `rules` backend of `text.pii_spans`: pattern spans in the profile's categories, and nothing else."""
+"""`text.pii_patterns`: spans found by their form, and nothing else."""
 
 from typing import Any
 
 import pytest
 from senselab._api.information import ABOUT
-from senselab.text.tasks.pii_spans import rules as worker
-from senselab.text.tasks.pii_spans import rules_backend  # noqa: F401 - declares the backend
+from senselab.text.tasks.pii_patterns import api, patterns_backend  # noqa: F401 - declare the task and backend
+from senselab.text.tasks.pii_patterns import patterns as worker
 from senselab.text.tasks.pii_spans.coverage import CATEGORIES
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel.declare import REGISTRY
@@ -16,8 +16,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault
 
-PROFILE = packaged_profile().model_dump(mode="json")
-PARAMS: dict[str, Any] = {"profile": PROFILE, "family": None, "backend_params": {}}
+PARAMS: dict[str, Any] = {"backend_params": {}}
 
 
 def _item(content: str, wired: bool = True) -> dict[str, Any]:
@@ -39,8 +38,8 @@ def _found(result: dict[str, Any], text: str) -> list[tuple[str, str, float]]:
 
 
 @pytest.mark.logic
-def test_patterns_mark_contact_id_date_and_old_age_in_the_profile_categories() -> None:
-    """Each 1.x pattern keeps its shape and score, under the profile's category."""
+def test_patterns_mark_contact_id_date_and_old_age() -> None:
+    """Each 1.x pattern keeps its shape and score, under a category of `text.pii_spans`."""
     text = (
         "Mail ada@example.com, call 617-555-0142, visit https://example.com/a, or 192.168.1.10. "
         "SSN 123-45-6789, MRN: 4417829, born 04/05/1971, on 1971-05-04, aged 94."
@@ -71,7 +70,7 @@ def test_patterns_mark_contact_id_date_and_old_age_in_the_profile_categories() -
     ],
 )
 def test_ages_over_89_are_marked_in_the_phrasings_1x_scanned(text: str, span: str) -> None:
-    """The age scan of 1.x, at the profile's limit of over 89."""
+    """The age scan of 1.x, over 89."""
     assert [(words, label) for words, label, _ in _found(_run(text), text)] == [(span, "DATE_TIME")]
 
 
@@ -125,19 +124,13 @@ def test_an_item_that_fails_is_a_fault_and_never_an_empty_list() -> None:
 
 
 @pytest.mark.logic
-def test_the_categories_not_looked_for_are_named_and_others_are_refused() -> None:
-    """Names are among them; a profile with an unknown category, or none the patterns mark, is refused."""
+def test_the_categories_not_looked_for_are_named() -> None:
+    """Names are among them, and every category a span may carry is one of `text.pii_spans`."""
     [note] = _run("Maria")["notes"]
-    assert note == {
-        "backend": "rules",
-        "counts": {
-            f"{name}_not_looked_for": 1 for name in ("PERSON", "LOCATION", "ORGANIZATION", "CONDITION", "OTHER")
-        },
-    }
+    missing = ("PERSON", "LOCATION", "ORGANIZATION", "CONDITION", "OTHER")
+    assert note == {"backend": "patterns", "counts": {f"{name}_not_looked_for": 1 for name in missing}}
     assert CATEGORIES == tuple(c.name for c in packaged_profile().categories)
-    for category, reason in (("EMAIL", "cannot find"), ("PERSON", "finds none")):
-        with pytest.raises(ValueError, match=reason):
-            _run("x", profile={"categories": [{"name": category, "description": "d"}]})
+    assert worker.COVERED == set(CATEGORIES) - set(missing)
 
 
 @pytest.mark.logic
@@ -172,42 +165,33 @@ def test_the_worker_takes_no_backend_params_and_load_takes_no_unknown_key() -> N
 
 
 @pytest.mark.logic
-def test_a_custom_profile_keeps_only_its_categories() -> None:
-    """A pattern whose category the profile does not hold marks nothing, and no other category is invented."""
-    profile = {
-        "instruction": "Mark contacts.",
-        "categories": [{"name": "CONTACT", "description": "Contact details."}],
-    }
-    result = _run("ada@example.com on 04/05/1971", profile=profile)
-    assert _found(result, "ada@example.com on 04/05/1971") == [("ada@example.com", "CONTACT", 0.95)]
-
-
-@pytest.mark.logic
-def test_the_backend_is_a_host_backend_with_no_model() -> None:
+def test_the_backend_is_a_host_backend_with_no_model_and_the_task_has_no_setting() -> None:
     """Patterns run on any computer, in the senselab environment, on a CPU."""
-    spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "rules")
-    assert (spec.version, spec.models, spec.devices) == ("1", (), ("cpu",))
+    [spec] = REGISTRY.backends("text.pii_patterns")
+    assert (spec.name, spec.version, spec.models, spec.devices) == ("patterns", "1", (), ("cpu",))
     assert spec.env.kind == "host" and spec.batch_invariant and spec.worker == worker.WORKER_MODULE
+    assert not REGISTRY.spec("text.pii_patterns").params.model_fields
 
 
 @pytest.mark.logic
-def test_the_page_says_the_backend_finds_no_names_and_is_not_a_clear_text() -> None:
-    """The backend's place on the page states its coverage, and that its accuracy is not evaluated."""
-    about = ABOUT["text.pii_spans"]
-    assert "rules" in about.backends and "no model" in about.backends["rules"]
-    limits = " ".join(about.limits)
-    assert "The `rules` backend finds no names" in limits
-    assert "With it alone a text is not free of personal details" in limits
-    assert "The accuracy of the `rules` and `gliner` backends is not evaluated." in limits
+def test_the_page_says_first_what_is_not_found() -> None:
+    """The first limit names what is missed and that the task alone does not make a text safe to share."""
+    first = ABOUT["text.pii_patterns"].limits[0]
+    assert first.startswith("It does not find names, places, organizations, health conditions")
+    assert "never enough alone" in first
 
 
 @pytest.mark.contract
 @pytest.mark.parametrize(
     "case",
-    [pytest.param(c, id=name) for name, c in contract_cases(REGISTRY) if name.startswith("text.pii_spans/rules::")],
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY)
+        if name.startswith("text.pii_patterns/patterns::")
+    ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
-    """The rules backend satisfies the generated contract."""
+    """The backend satisfies the generated contract."""
     case()
 
 

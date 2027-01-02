@@ -81,6 +81,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.vocal_affect.transformers_backend",
     "senselab.audio.tasks.enhancement.speechbrain_backend",
     "senselab.audio.tasks.scene_quality.brouhaha_backend",
+    "senselab.audio.tasks.speech_probability.silero_backend",
     "senselab.audio.tasks.word_consensus.consensus",
     "senselab.audio.tasks.redact.mask",
     "senselab.audio.tasks.augment",
@@ -145,7 +146,6 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.pii_spans.vllm_backend",
     "senselab.text.tasks.pii_spans.transformers_backend",
     "senselab.text.tasks.pii_spans.clairic_backend",
-    "senselab.text.tasks.pii_spans.rules_backend",
     "senselab.text.tasks.pii_spans.gliner_backend",
     "senselab.text.tasks.conversation.turns",
     "senselab.text.tasks.conversation.dialogue_acts",
@@ -161,6 +161,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.judge_masking.language_model_backend",
     "senselab.text.tasks.judge_masking.glimmer_backend",
     "senselab.text.tasks.judge_masking.clef_backend",
+    "senselab.text.tasks.pii_patterns.api",
+    "senselab.text.tasks.pii_patterns.patterns_backend",
     "senselab.text.tasks.valence",
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order.

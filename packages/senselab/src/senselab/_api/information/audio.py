@@ -560,6 +560,33 @@ ABOUT: dict[str, About] = {
         ),
         backends={"brouhaha": "Brouhaha, in its own environment; the model is gated on the Hub."},
     ),
+    "audio.speech_probability": About(
+        questions=("speech-rate-and-pauses", "recording-quality"),
+        inputs={
+            "audio": "The recording to listen to, one channel at 16 kHz.",
+        },
+        outputs={
+            "probability": Output(
+                measures="For each 32 ms chunk of the recording, the model's probability that it holds speech.",
+                units="`speech_probability`, from 0 to 1, without a unit.",
+                resolution="One value per chunk of 512 samples (32 ms, 31.25 values a second). Value `k` stands at "
+                "the start of its chunk, `k` times 32 ms after the recording's first sample. A last chunk that is not "
+                "full is filled with zeros.",
+            )
+        },
+        use="Seeing where speech is likely over time, and as the track that `signal.activity` cuts into spans at "
+        "thresholds you state.",
+        limits=(
+            "Not evaluated by senselab.",
+            "It does not say who speaks, and gives no spans: `signal.activity` makes them from the track.",
+            "A span made from the track can end up to 32 ms after the recording does, as the last chunk is filled "
+            "with zeros.",
+            "A recording shorter than 32 ms gives no track.",
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+        ),
+        backends={"silero": "Silero VAD, a small model run by ONNX Runtime on the CPU."},
+        example=CODE_EXAMPLES["audio.speech_probability"],
+    ),
     "audio.unwritten_speech": About(
         questions=("private-information", "what-was-said"),
         inputs={

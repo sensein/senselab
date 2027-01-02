@@ -1,10 +1,10 @@
-"""Worker of backend `rules` of `text.pii_spans`: the general forms of 1.x's `rules.py`, and nothing else.
+"""Worker of backend `patterns` of `text.pii_patterns`: the general forms of 1.x's `rules.py`, and nothing else.
 
-The patterns are those of 1.x's `REGEX_PATTERNS` and its age scan, mapped onto the profile's categories: contact
+The patterns are those of 1.x's `REGEX_PATTERNS` and its age scan, in categories of `text.pii_spans`: contact
 details, identifying numbers, numeric dates and ages over 89. A number given a label holds a digit, and may have
-`is` after the label. No name, place, organization, condition or other list
-is searched, and no model is loaded. `load` checks `init`; `handle` is the engine's, over the text as a call gives
-it or as its wire form.
+`is` after the label. No name, place, organization, condition or other list is searched, and no model is loaded.
+`load` checks `init`; `handle` is that of the engine of `text.pii_spans`, over the text as a call gives it or as its
+wire form.
 """
 
 import re
@@ -14,13 +14,13 @@ from typing import Any
 from senselab_core.kernel.wire import wire_form
 
 from senselab.signal.tasks import series
-from senselab.text.tasks.pii_spans.coverage import not_looked_for
+from senselab.text.tasks.pii_spans.coverage import CATEGORIES, not_looked_for
 from senselab.text.tasks.pii_spans.engine import each_text, joined
 
-WORKER_MODULE = "senselab.text.tasks.pii_spans.rules"
+WORKER_MODULE = "senselab.text.tasks.pii_patterns.patterns"
 
 COVERED: frozenset[str] = frozenset({"CONTACT", "DATE_TIME", "ID"})
-"""The profile categories the patterns can mark."""
+"""The categories the patterns mark."""
 
 _PATTERNS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
     ("CONTACT", 0.95, re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")),
@@ -41,11 +41,11 @@ _PATTERNS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
     ("DATE_TIME", 0.90, re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")),
     ("DATE_TIME", 0.90, re.compile(r"\b\d{4}-\d{2}-\d{2}\b")),
 )
-"""The 1.x patterns, with their scores, in the profile's categories: email, phone, SSN, web address, IP address,
+"""The 1.x patterns, with their scores, in their categories: email, phone, SSN, web address, IP address,
 a labelled identifying number, and the two numeric date forms."""
 
 AGE_LIMIT = 89
-"""An age strictly greater than this is marked, as the profile states."""
+"""An age strictly greater than this is marked."""
 
 _UNIT_WORDS = (
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
@@ -120,19 +120,16 @@ def _age_spans(text: str) -> list[tuple[int, int, str, float]]:
     return found
 
 
-def find_spans(text: str, categories: list[str], counts: dict[str, int]) -> list[tuple[int, int, str, float]]:
-    """Return the spans of the patterns of `text`, in `categories` only, joined over overlaps."""
+def find_spans(text: str, counts: dict[str, int]) -> list[tuple[int, int, str, float]]:
+    """Return the spans of the patterns of `text`, joined over overlaps."""
     found: list[tuple[int, int, str, float]] = []
     for category, score, pattern in _PATTERNS:
-        if category not in categories:
-            continue
         for match in pattern.finditer(text):
             start, end = match.span(1) if match.groups() else match.span()
             found.append((start, end, category, score))
-    if "DATE_TIME" in categories:
-        found.extend(_age_spans(text))
+    found.extend(_age_spans(text))
     found.sort(key=lambda span: (span[0], span[1]))
-    return joined(found, categories, counts)
+    return joined(found, CATEGORIES, counts)
 
 
 def _wired(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -149,22 +146,19 @@ def _wired(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"spans": <text-spans@1.0 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `profile` and `family` and the (empty) `backend_params`: the patterns take no family
-    guidance. A text with no word gives no spans. An item's note names the categories of the profile that are not
-    looked for.
+    `params` holds the (empty) `backend_params`. A text with no word gives no spans. An item's note names the
+    categories that are not looked for.
 
     Raises:
-        ValueError: on a backend param (this backend takes none), a category outside the packaged profile's, or a
-            profile with no category the patterns mark.
+        ValueError: on a backend param; this backend takes none.
     """
-    names = [category["name"] for category in params["profile"]["categories"]]
-    unsought = not_looked_for(names, COVERED, "rules")
+    unsought = not_looked_for(CATEGORIES, COVERED, "patterns")
 
     def spans_of(text: str, counts: dict[str, int]) -> list[tuple[int, int, str, float]]:
         counts.update(unsought)
-        return find_spans(text, names, counts)
+        return find_spans(text, counts)
 
-    return each_text(_wired(items), params, spans_of, "rules")
+    return each_text(_wired(items), params, spans_of, "patterns")
 
 
 def load(init: dict[str, Any]) -> None:
@@ -173,4 +167,4 @@ def load(init: dict[str, Any]) -> None:
     Raises:
         ValueError: on any other key.
     """
-    series.check_init("rules", init)
+    series.check_init("patterns", init)

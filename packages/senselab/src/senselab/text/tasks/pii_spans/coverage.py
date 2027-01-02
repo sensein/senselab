@@ -1,4 +1,4 @@
-"""Which profile categories a backend of `text.pii_spans` does not look for; imports nothing."""
+"""Which categories a finder of private details does not look for; imports nothing."""
 
 from collections.abc import Collection, Sequence
 

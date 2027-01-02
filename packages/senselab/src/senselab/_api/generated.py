@@ -85,6 +85,7 @@ import senselab.audio.tasks.vocal_affect.api
 import senselab.audio.tasks.vocal_affect.transformers_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
+import senselab.audio.tasks.speech_probability.silero_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
 import senselab.audio.tasks.augment
@@ -149,7 +150,6 @@ import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
 import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.clairic_backend
-import senselab.text.tasks.pii_spans.rules_backend
 import senselab.text.tasks.pii_spans.gliner_backend
 import senselab.text.tasks.conversation.turns
 import senselab.text.tasks.conversation.dialogue_acts
@@ -165,6 +165,8 @@ import senselab.text.tasks.judge_masking.api
 import senselab.text.tasks.judge_masking.language_model_backend
 import senselab.text.tasks.judge_masking.glimmer_backend
 import senselab.text.tasks.judge_masking.clef_backend
+import senselab.text.tasks.pii_patterns.api
+import senselab.text.tasks.pii_patterns.patterns_backend
 import senselab.text.tasks.valence
 
 from collections.abc import Mapping
@@ -1617,6 +1619,113 @@ class audio:
         Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`.
         """
         return _audio_SceneQuality(
+            model,
+            backend_params=backend_params,
+        )(audio)
+
+    class SpeechProbability(ConfiguredTask):
+        """The probability of speech in each chunk of mono 16 kHz audio, as a regularly sampled track.
+
+        The configured, immutable task audio.speech_probability v1 (transform): audio -> probability.
+        `help(senselab.audio.speech_probability)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.speech_probability"
+
+        class _Models(Models):
+            SileroVAD: str
+
+        models = _Models("audio.speech_probability")
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.SpeechProbability":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @with_models(SpeechProbability.models)
+    @staticmethod
+    @checked("audio.speech_probability")
+    def speech_probability(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The probability of speech in each chunk of mono 16 kHz audio, as a regularly sampled track.
+
+        Limits:
+            - Not evaluated by senselab.
+            - It does not say who speaks, and gives no spans: `signal.activity` makes them from the track.
+            - A span made from the track can end up to 32 ms after the recording does, as the last chunk is
+              filled with zeros.
+            - A recording shorter than 32 ms gives no track.
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+
+        Args:
+            audio: The recording to listen to, one channel at 16 kHz.
+
+        Outputs:
+            probability: For each 32 ms chunk of the recording, the model's probability that it holds
+                speech.
+
+        `senselab.describe("audio.speech_probability")` has every setting, with its default and range.
+
+        Run `audio.SpeechProbability` on the inputs: exactly `audio.SpeechProbability(model, **params)(...)`.
+        """
+        return _audio_SpeechProbability(
             model,
             backend_params=backend_params,
         )(audio)
@@ -11428,28 +11537,19 @@ class text:
               `backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). Every
               query holds the whole text, so time and memory grow with its length and with `max_items`; long
               texts are not measured.
-            - The `rules` backend finds no names, places, organizations, health conditions or other
-              identifying details. With it alone a text is not free of personal details. It finds e-mail
-              addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, such as
-              617-555-0142, US social security numbers written 123-45-6789, dates written 4/5/1971 or
-              1971-04-05, ages over 89, and a number with a digit after a label such as `MRN` or `account
-              number`. Dates in words, years, card numbers and other numbers without a label, ZIP codes,
-              IPv6 addresses and other telephone forms are not found.
             - The `gliner` backend finds no organizations or health conditions, and it is not asked for
               ages, so an age over 89 is not found as one. A span of more than 12 words and punctuation
               marks, such as a long web address, is not found. It reads a long text in overlapping windows
               of the model's own length.
-            - `rules` and `gliner` refuse a `profile` with a category outside the packaged one's, or with
-              none that they find. They take no guidance from it.
-            - The accuracy of the `rules` and `gliner` backends is not evaluated.
+            - `gliner` refuses a `profile` with a category outside the packaged one's, or with none that it
+              finds. It takes no guidance from it.
+            - The accuracy of the `gliner` backend is not evaluated.
             - On cuda, `clairic`, `clairic-flash` and `gliner` may not be reproducible: another run may
               answer the same input differently, by how much is not known.
             - The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an
-              overlapping span of another category, which names both; `PERSON_not_looked_for`, 1 when the
-              backend finds no names; `LOCATION_not_looked_for`, 1 when the backend finds no places;
-              `ORGANIZATION_not_looked_for`, 1 when the backend finds no organizations;
-              `CONDITION_not_looked_for`, 1 when the backend finds no health conditions;
-              `OTHER_not_looked_for`, 1 when the backend finds no other identifying details.
+              overlapping span of another category, which names both; `ORGANIZATION_not_looked_for`, 1 when
+              the backend finds no organizations; `CONDITION_not_looked_for`, 1 when the backend finds no
+              health conditions.
 
         Args:
             text: The text to search, such as the text of a transcript.
@@ -12437,6 +12537,120 @@ class text:
             instruction=instruction,
             kinds=kinds,
             placeholder=placeholder,
+            backend_params=backend_params,
+        )(text)
+
+    class PiiPatterns(ConfiguredTask):
+        """Find private details by their form, with no model; names, places and much else are not found.
+
+        The configured, immutable task text.pii_patterns v1 (transform): text -> spans.
+        `help(senselab.text.pii_patterns)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.pii_patterns"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "text.PiiPatterns":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.pii_patterns")
+    def pii_patterns(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Find private details by their form, with no model; names, places and much else are not found.
+
+        Limits:
+            - It does not find names, places, organizations, health conditions or other identifying details,
+              dates in words or years, ZIP codes, card numbers, or bare ten-digit numbers. It is never
+              enough alone to make a text safe to share.
+            - It finds e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with
+              separators, such as 617-555-0142, US social security numbers written 123-45-6789, dates
+              written 4/5/1971 or 1971-04-05, ages over 89, and a number with a digit after a label such as
+              `MRN` or `account number`. IPv6 addresses, other telephone forms and other numbers without a
+              label are not found.
+            - The labels and the age phrases are English.
+            - Its spans are of the type and categories of those of `text.pii_spans`, so `audio.redact` takes
+              either. No tool joins two such results: to mask a recording by both, give `audio.redact` one
+              of them, then give its masked audio to `audio.redact` again with the other.
+            - Its accuracy is not evaluated.
+            - The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an
+              overlapping span of another category, which names both; `PERSON_not_looked_for`, always 1: no
+              name is found; `LOCATION_not_looked_for`, always 1: no place is found;
+              `ORGANIZATION_not_looked_for`, always 1: no organization is found; `CONDITION_not_looked_for`,
+              always 1: no health condition is found; `OTHER_not_looked_for`, always 1: no other identifying
+              detail is found.
+
+        Args:
+            text: The text to search, such as the text of a transcript.
+
+        Outputs:
+            spans: The stretches of a text that have the form of a contact detail, an identifying number, a
+                numeric date or an age over 89, each with its category and a score. Names and places are not
+                among them.
+
+        `senselab.describe("text.pii_patterns")` has every setting, with its default and range.
+
+        Run `text.PiiPatterns` on the inputs: exactly `text.PiiPatterns(model, **params)(...)`.
+        """
+        return _text_PiiPatterns(
+            model,
             backend_params=backend_params,
         )(text)
 
@@ -15487,6 +15701,7 @@ _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerRoles = audio.SpeakerRoles
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
+_audio_SpeechProbability = audio.SpeechProbability
 _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
@@ -15561,6 +15776,7 @@ _text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
 _text_JudgeMasking = text.JudgeMasking
+_text_PiiPatterns = text.PiiPatterns
 _text_PiiSpans = text.PiiSpans
 _text_TurnMarkers = text.TurnMarkers
 _text_Turns = text.Turns
@@ -15600,6 +15816,7 @@ _audio_scene_quality = audio.scene_quality
 _audio_speaker_enrollment = audio.speaker_enrollment
 _audio_speaker_roles = audio.speaker_roles
 _audio_speaker_similarity = audio.speaker_similarity
+_audio_speech_probability = audio.speech_probability
 _audio_speech_to_text = audio.speech_to_text
 _audio_turn_taking = audio.turn_taking
 _audio_turn_taking_events = audio.turn_taking_events
@@ -15674,6 +15891,7 @@ _text_decide = text.decide
 _text_dialogue_acts = text.dialogue_acts
 _text_disfluencies = text.disfluencies
 _text_judge_masking = text.judge_masking
+_text_pii_patterns = text.pii_patterns
 _text_pii_spans = text.pii_spans
 _text_turn_markers = text.turn_markers
 _text_turns = text.turns

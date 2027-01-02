@@ -350,6 +350,7 @@ ENV_IMPORTS = {
     "brouhaha": ("isolated", ["torch", "pyannote.audio", "brouhaha"]),
     "clairic": ("isolated", ["torch", "transformers"]),
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
+    "gliner": ("isolated", ["torch", "gliner"]),
     "maai": ("isolated", ["torch", "einops", "transformers"]),
     "mediapipe-face": ("isolated", ["mediapipe", "av", "huggingface_hub"]),
     "nemo": ("isolated", ["torch", "nemo.collections.asr", "nemo.collections.speechlm2"]),

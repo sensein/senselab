@@ -15,6 +15,7 @@ __all__ = [
     "DialogueActs",
     "Disfluencies",
     "JudgeMasking",
+    "PiiPatterns",
     "PiiSpans",
     "TurnMarkers",
     "Turns",
@@ -24,6 +25,7 @@ __all__ = [
     "dialogue_acts",
     "disfluencies",
     "judge_masking",
+    "pii_patterns",
     "pii_spans",
     "turn_markers",
     "turns",
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import _text_dialogue_acts as dialogue_acts
     from senselab._api.generated import _text_disfluencies as disfluencies
     from senselab._api.generated import _text_judge_masking as judge_masking
+    from senselab._api.generated import _text_pii_patterns as pii_patterns
     from senselab._api.generated import _text_pii_spans as pii_spans
     from senselab._api.generated import _text_turn_markers as turn_markers
     from senselab._api.generated import _text_turns as turns
@@ -47,6 +50,7 @@ if TYPE_CHECKING:
     DialogueActs = _namespace.DialogueActs
     Disfluencies = _namespace.Disfluencies
     JudgeMasking = _namespace.JudgeMasking
+    PiiPatterns = _namespace.PiiPatterns
     PiiSpans = _namespace.PiiSpans
     TurnMarkers = _namespace.TurnMarkers
     Turns = _namespace.Turns

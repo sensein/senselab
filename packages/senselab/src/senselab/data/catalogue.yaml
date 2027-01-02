@@ -872,6 +872,22 @@ entries:
     source: LICENSE of https://github.com/Junhua-Liao/LR-ASD at 1b6dcd2d8fc2895683de6508ec6294ec47d388ca
     verified: {date: 2026-12-30, how: manual}
     gated: false
+- id: https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad.onnx
+  name: SileroVAD
+  gives: the probability of speech in each 32 ms
+  revision: f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31
+  tasks: [audio.speech_probability]
+  backends: [silero]
+  stacks: [onnxruntime]
+  default_for: [audio.speech_probability]
+  why_default:
+    audio.speech_probability:
+      why: Its license is MIT, it needs no sign-up, and it runs on a CPU; no other model here does this task.
+  license:
+    expression: MIT
+    source: LICENSE of https://github.com/snakers4/silero-vad at 63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01 (release v6.3)
+    verified: {date: 2027-01-01, how: manual}
+    gated: false
 batch_invariance:
 - {backend: audio.embeddings/transformers, backend_version: '4', model: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: e31d2d86fa9dc60dacc42513f44ef99a3959cba0, job: '34629642', verdict: pass}
 - {backend: audio.classify/transformers, backend_version: '1', model: f826b80d28226b62986cc218e5cec390b1096902, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: f5e4f31ff199092ec5046f13e2624d4f7bcaae8ebfa9ecf84e1cb440794f7aae, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}
