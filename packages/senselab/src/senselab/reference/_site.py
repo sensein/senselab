@@ -20,7 +20,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
 
-from senselab._api.describe import COUNTS_NOTE
+from senselab._api.describe import COUNTS_NOTE, models
 from senselab._api.information import EXAMPLE_DATASET
 from senselab._api.information.diagrams import DIAGRAMS
 from senselab._api.information.types import CODE_EXAMPLES
@@ -212,31 +212,39 @@ def _choosing(entry: Mapping[str, Any]) -> str:
     )
     models = table(
         [
-            "Model",
-            "Backends",
+            "Name",
+            "Default",
             "License",
             "Commercial use",
             "Runs by default",
-            "Gated",
+            "Sign-up",
+            "GPU",
+            "What it gives",
             "Longest input",
-            "Default model",
+            "Backends",
+            "Model",
         ],
         [
             (
-                f"`{m['ref']}`",
-                ", ".join(m["backends"]),
+                f"`{m['name']}`",
+                "yes" if m["default"] else "",
                 "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
                 m["license"]["commercial_use"],
-                "refused until you allow it" if m["id"] in entry["refused_by_default"] else "yes",
-                "yes" if m["license"]["gated"] else "no",
+                "refused until you allow it" if m["refused"] else "yes",
+                "needed" if m["license"]["gated"] else "no",
+                m["gpu"],
+                m["gives"],
                 "-" if m["max_input_s"] is None else f"{m['max_input_s']:g} s",
-                "yes" if m["default"] else "",
+                ", ".join(m["backends"]),
+                f"`{m['ref']}`",
             )
             for m in entry["models"]
         ],
     )
     pick = (
-        "The model picks the backend: pass `model=` with a model as the table below writes it. Among backends that "
+        f"Name a model as `model=sl.{entry['name']}.models.<name>`, or give its id and commit as the last column of "
+        f"the table below writes it; `print(sl.{entry['name']}.models)` shows the table in short. The model picks the "
+        "backend: among backends that "
         "serve the model, the first listed runs, unless the execution profile's `stack_preferences` name another "
         "([Concepts](../concepts.html#choosing-a-backend))."
     )
@@ -322,7 +330,9 @@ def _glance(entry: Mapping[str, Any], compared: str) -> str:
     else:
         alone = any(b["companions"] for b in entry["backends"])
         no_choice = "none to choose; a backend loads its own, listed below" if alone else "this task loads no model"
-        used = "none, so name one" if entry["models"] else no_choice
+        needs_none = next((b["name"] for b in entry["backends"] if not b["models"]), None)
+        unnamed = f"none; without one, `{needs_none}` runs, which needs no model" if needs_none else "none, so name one"
+        used = unnamed if entry["models"] else no_choice
     facts = {
         "Runs on": ", ".join(name for device, name in DEVICES.items() if device in devices),
         "Default model": used,
@@ -832,6 +842,7 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
     includes: dict[str, Callable[[], str]] = {
         "quickstart": lambda: _code((source / "quickstart.py").read_text("utf-8")),
         "question_cards": lambda: question_cards(found_document),
+        "models": lambda: f"```text\n{models('audio.speech_to_text')}\n```",
         "first_example": lambda: first_example(entries),
         "tasks": lambda: tasks_index(entries),
         "backends": lambda: backends_by_device(entries),

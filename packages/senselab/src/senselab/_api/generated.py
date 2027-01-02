@@ -168,6 +168,7 @@ import senselab.text.tasks.valence
 from collections.abc import Mapping
 from os import PathLike
 from senselab._api.call import ConfiguredTask, UNSET, checked
+from senselab._api.model_names import Models, with_models
 from senselab.labels.tasks.check_rules import Rule
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
@@ -221,6 +222,15 @@ class audio:
         """
 
         name = "audio.speech_to_text"
+
+        class _Models(Models):
+            WhisperLargeV3Turbo: str
+            CrisperWhisper2Turbo: str
+            CanaryQwen: str
+            Qwen3ASR: str
+            PaskettiWord: str
+
+        models = _Models("audio.speech_to_text")
 
         def __init__(
             self,
@@ -290,6 +300,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(SpeechToText.models)
     @staticmethod
     @checked("audio.speech_to_text")
     def speech_to_text(
@@ -403,6 +414,13 @@ class audio:
 
         name = "audio.align"
 
+        class _Models(Models):
+            Qwen3ForcedAligner: str
+            MMS: str
+            PaskettiPhonetic: str
+
+        models = _Models("audio.align")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -471,6 +489,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(Align.models)
     @staticmethod
     @checked("audio.align")
     def align(
@@ -557,6 +576,13 @@ class audio:
 
         name = "audio.diarize"
 
+        class _Models(Models):
+            PyannoteCommunity1: str
+            SortformerV1: str
+            StreamingSortformerV2: str
+
+        models = _Models("audio.diarize")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -629,6 +655,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(Diarize.models)
     @staticmethod
     @checked("audio.diarize")
     def diarize(
@@ -708,6 +735,13 @@ class audio:
 
         name = "audio.embeddings"
 
+        class _Models(Models):
+            ECAPA: str
+            Wav2Vec2Base: str
+            WhisperLargeV3: str
+
+        models = _Models("audio.embeddings")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -776,6 +810,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(Embeddings.models)
     @staticmethod
     @checked("audio.embeddings")
     def embeddings(
@@ -831,6 +866,13 @@ class audio:
         """
 
         name = "audio.classify"
+
+        class _Models(Models):
+            AST: str
+            Wav2Vec2Emotion: str
+            YAMNet: str
+
+        models = _Models("audio.classify")
 
         def __init__(
             self,
@@ -900,6 +942,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(Classify.models)
     @staticmethod
     @checked("audio.classify")
     def classify(
@@ -1376,6 +1419,11 @@ class audio:
 
         name = "audio.enhance"
 
+        class _Models(Models):
+            SepFormer: str
+
+        models = _Models("audio.enhance")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -1433,6 +1481,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(Enhance.models)
     @staticmethod
     @checked("audio.enhance")
     def enhance(
@@ -1473,6 +1522,11 @@ class audio:
         """
 
         name = "audio.scene_quality"
+
+        class _Models(Models):
+            Brouhaha: str
+
+        models = _Models("audio.scene_quality")
 
         def __init__(
             self,
@@ -1531,6 +1585,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(SceneQuality.models)
     @staticmethod
     @checked("audio.scene_quality")
     def scene_quality(
@@ -1573,6 +1628,12 @@ class audio:
         """
 
         name = "audio.speaker_roles"
+
+        class _Models(Models):
+            WhisperChildAdult: str
+            VTC2: str
+
+        models = _Models("audio.speaker_roles")
 
         def __init__(
             self,
@@ -1631,6 +1692,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(SpeakerRoles.models)
     @staticmethod
     @checked("audio.speaker_roles")
     def speaker_roles(
@@ -1866,6 +1928,11 @@ class audio:
 
         name = "audio.vocal_affect"
 
+        class _Models(Models):
+            OdysseyWavLM: str
+
+        models = _Models("audio.vocal_affect")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -1942,6 +2009,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(VocalAffect.models)
     @staticmethod
     @checked("audio.vocal_affect")
     def vocal_affect(
@@ -2958,6 +3026,11 @@ class audio:
 
         name = "audio.turn_taking"
 
+        class _Models(Models):
+            VAPEnglish: str
+
+        models = _Models("audio.turn_taking")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -3026,6 +3099,7 @@ class audio:
             """
             return self._map(dataset, bind)
 
+    @with_models(TurnTaking.models)
     @staticmethod
     @checked("audio.turn_taking")
     def turn_taking(
@@ -11243,6 +11317,13 @@ class text:
 
         name = "text.pii_spans"
 
+        class _Models(Models):
+            Gemma4_31B: str
+            Clairic: str
+            ClairicFlash: str
+
+        models = _Models("text.pii_spans")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -11311,6 +11392,7 @@ class text:
             """
             return self._map(dataset, bind)
 
+    @with_models(PiiSpans.models)
     @staticmethod
     @checked("text.pii_spans")
     def pii_spans(
@@ -11516,6 +11598,11 @@ class text:
 
         name = "text.dialogue_acts"
 
+        class _Models(Models):
+            Gemma4_31B: str
+
+        models = _Models("text.dialogue_acts")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -11588,6 +11675,7 @@ class text:
             """
             return self._map(dataset, bind)
 
+    @with_models(DialogueActs.models)
     @staticmethod
     @checked("text.dialogue_acts")
     def dialogue_acts(
@@ -11910,6 +11998,12 @@ class text:
 
         name = "text.classify"
 
+        class _Models(Models):
+            TwitterRoBERTaSentiment: str
+            EmotionDistilRoBERTa: str
+
+        models = _Models("text.classify")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -11982,6 +12076,7 @@ class text:
             """
             return self._map(dataset, bind)
 
+    @with_models(Classify.models)
     @staticmethod
     @checked("text.classify")
     def classify(
@@ -12036,6 +12131,12 @@ class text:
         """
 
         name = "text.decide"
+
+        class _Models(Models):
+            Clef: str
+            ClefFlash: str
+
+        models = _Models("text.decide")
 
         def __init__(
             self,
@@ -12105,6 +12206,7 @@ class text:
             """
             return self._map(dataset, bind)
 
+    @with_models(Decide.models)
     @staticmethod
     @checked("text.decide")
     def decide(
@@ -12179,6 +12281,13 @@ class text:
 
         name = "text.judge_masking"
 
+        class _Models(Models):
+            Gemma4_31B: str
+            Clef: str
+            MuseGlimmer1_5: str
+
+        models = _Models("text.judge_masking")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -12251,6 +12360,7 @@ class text:
             """
             return self._map(dataset, bind)
 
+    @with_models(JudgeMasking.models)
     @staticmethod
     @checked("text.judge_masking")
     def judge_masking(
@@ -12574,6 +12684,12 @@ class video:
 
         name = "video.embeddings"
 
+        class _Models(Models):
+            VJEPA2Large: str
+            VJEPA2Giant: str
+
+        models = _Models("video.embeddings")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -12650,6 +12766,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(Embeddings.models)
     @staticmethod
     @checked("video.embeddings")
     def embeddings(
@@ -12706,6 +12823,12 @@ class video:
         """
 
         name = "video.localize_events"
+
+        class _Models(Models):
+            Qwen3Omni: str
+            MuseGlimmer1_5: str
+
+        models = _Models("video.localize_events")
 
         def __init__(
             self,
@@ -12811,6 +12934,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(LocalizeEvents.models)
     @staticmethod
     @checked("video.localize_events")
     def localize_events(
@@ -13232,6 +13356,11 @@ class video:
 
         name = "video.describe_scene"
 
+        class _Models(Models):
+            Qwen3VL_4B: str
+
+        models = _Models("video.describe_scene")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -13316,6 +13445,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(DescribeScene.models)
     @staticmethod
     @checked("video.describe_scene")
     def describe_scene(
@@ -13492,6 +13622,11 @@ class video:
 
         name = "video.face_landmarks"
 
+        class _Models(Models):
+            MediaPipeFaceLandmarker: str
+
+        models = _Models("video.face_landmarks")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -13560,6 +13695,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(FaceLandmarks.models)
     @staticmethod
     @checked("video.face_landmarks")
     def face_landmarks(
@@ -14307,6 +14443,11 @@ class video:
 
         name = "video.track_people"
 
+        class _Models(Models):
+            SAM3: str
+
+        models = _Models("video.track_people")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -14379,6 +14520,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(TrackPeople.models)
     @staticmethod
     @checked("video.track_people")
     def track_people(
@@ -14492,6 +14634,11 @@ class video:
 
         name = "video.face_embeddings"
 
+        class _Models(Models):
+            SFace: str
+
+        models = _Models("video.face_embeddings")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -14560,6 +14707,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(FaceEmbeddings.models)
     @staticmethod
     @checked("video.face_embeddings")
     def face_embeddings(
@@ -14647,6 +14795,14 @@ class video:
 
         name = "video.face_boxes"
 
+        class _Models(Models):
+            MetrikaFaceDetector: str
+            RetinaFace: str
+            BlazeFace: str
+            YuNet: str
+
+        models = _Models("video.face_boxes")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -14715,6 +14871,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(FaceBoxes.models)
     @staticmethod
     @checked("video.face_boxes")
     def face_boxes(
@@ -14816,6 +14973,13 @@ class video:
 
         name = "video.body_pose"
 
+        class _Models(Models):
+            MoveNet: str
+            MediaPipePose: str
+            RTMW: str
+
+        models = _Models("video.body_pose")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -14884,6 +15048,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(BodyPose.models)
     @staticmethod
     @checked("video.body_pose")
     def body_pose(
@@ -14971,6 +15136,12 @@ class video:
 
         name = "video.facial_affect"
 
+        class _Models(Models):
+            PyFeat: str
+            EmotiEffLib: str
+
+        models = _Models("video.facial_affect")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -15039,6 +15210,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(FacialAffect.models)
     @staticmethod
     @checked("video.facial_affect")
     def facial_affect(
@@ -15136,6 +15308,11 @@ class video:
 
         name = "video.active_speaker"
 
+        class _Models(Models):
+            LRASD: str
+
+        models = _Models("video.active_speaker")
+
         def __init__(
             self,
             model: ModelRef | str | None = None,
@@ -15212,6 +15389,7 @@ class video:
             """
             return self._map(dataset, bind)
 
+    @with_models(ActiveSpeaker.models)
     @staticmethod
     @checked("video.active_speaker")
     def active_speaker(
@@ -15384,3 +15562,116 @@ _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles
 _video_Track = video.Track
 _video_TrackPeople = video.TrackPeople
+_audio_align = audio.align
+_audio_augment = audio.augment
+_audio_backchannels = audio.backchannels
+_audio_classify = audio.classify
+_audio_diarize = audio.diarize
+_audio_embedding_centre = audio.embedding_centre
+_audio_embedding_mean = audio.embedding_mean
+_audio_embeddings = audio.embeddings
+_audio_enhance = audio.enhance
+_audio_mask_spans = audio.mask_spans
+_audio_normalize_loudness = audio.normalize_loudness
+_audio_redact = audio.redact
+_audio_reverberate = audio.reverberate
+_audio_scene_quality = audio.scene_quality
+_audio_speaker_enrollment = audio.speaker_enrollment
+_audio_speaker_roles = audio.speaker_roles
+_audio_speaker_similarity = audio.speaker_similarity
+_audio_speech_to_text = audio.speech_to_text
+_audio_turn_taking = audio.turn_taking
+_audio_turn_taking_events = audio.turn_taking_events
+_audio_unwritten_speech = audio.unwritten_speech
+_audio_vocal_affect = audio.vocal_affect
+_audio_voice_features = audio.voice_features
+_audio_word_consensus = audio.word_consensus
+_labels_check_rules = labels.check_rules
+_labels_entrainment = labels.entrainment
+_labels_floor_transfers = labels.floor_transfers
+_labels_membership = labels.membership
+_labels_overlaps = labels.overlaps
+_metrics_asr_agreement = metrics.asr_agreement
+_metrics_box_detection = metrics.box_detection
+_metrics_cca = metrics.cca
+_metrics_cer = metrics.cer
+_metrics_cka = metrics.cka
+_metrics_der = metrics.der
+_metrics_eer = metrics.eer
+_metrics_event_detection = metrics.event_detection
+_metrics_expected_words = metrics.expected_words
+_metrics_interval_detection = metrics.interval_detection
+_metrics_mer = metrics.mer
+_metrics_pose_similarity = metrics.pose_similarity
+_metrics_resample_error = metrics.resample_error
+_metrics_span_f1 = metrics.span_f1
+_metrics_tracking = metrics.tracking
+_metrics_wer = metrics.wer
+_metrics_wil = metrics.wil
+_metrics_wip = metrics.wip
+_multimodal_demux = multimodal.demux
+_signal_above_background = signal.above_background
+_signal_activity = signal.activity
+_signal_background_level = signal.background_level
+_signal_changes = signal.changes
+_signal_channels = signal.channels
+_signal_concatenate = signal.concatenate
+_signal_crop = signal.crop
+_signal_detect_peaks = signal.detect_peaks
+_signal_envelope = signal.envelope
+_signal_event_rhythm = signal.event_rhythm
+_signal_filter = signal.filter
+_signal_group_embeddings = signal.group_embeddings
+_signal_impute = signal.impute
+_signal_loudness = signal.loudness
+_signal_mask_by_label = signal.mask_by_label
+_signal_mel_filter_bank = signal.mel_filter_bank
+_signal_merge_windows = signal.merge_windows
+_signal_mix = signal.mix
+_signal_not_requested = signal.not_requested
+_signal_pad = signal.pad
+_signal_place = signal.place
+_signal_qc = signal.qc
+_signal_reduce = signal.reduce
+_signal_regularize = signal.regularize
+_signal_resample = signal.resample
+_signal_rescale = signal.rescale
+_signal_segment = signal.segment
+_signal_select_embeddings = signal.select_embeddings
+_signal_select_rows = signal.select_rows
+_signal_spans = signal.spans
+_signal_spectrogram = signal.spectrogram
+_signal_spectrum = signal.spectrum
+_signal_stack = signal.stack
+_signal_summarize = signal.summarize
+_signal_synchronize = signal.synchronize
+_signal_synchrony = signal.synchrony
+_signal_track_movement = signal.track_movement
+_signal_windows = signal.windows
+_text_classify = text.classify
+_text_decide = text.decide
+_text_dialogue_acts = text.dialogue_acts
+_text_disfluencies = text.disfluencies
+_text_judge_masking = text.judge_masking
+_text_pii_spans = text.pii_spans
+_text_turn_markers = text.turn_markers
+_text_turns = text.turns
+_text_valence = text.valence
+_video_active_speaker = video.active_speaker
+_video_body_pose = video.body_pose
+_video_describe_scene = video.describe_scene
+_video_embeddings = video.embeddings
+_video_face_boxes = video.face_boxes
+_video_face_embeddings = video.face_embeddings
+_video_face_landmarks = video.face_landmarks
+_video_facial_affect = video.facial_affect
+_video_frame_metrics = video.frame_metrics
+_video_gaze = video.gaze
+_video_kinematics = video.kinematics
+_video_localize_events = video.localize_events
+_video_match_boxes = video.match_boxes
+_video_sample_frames = video.sample_frames
+_video_standardize = video.standardize
+_video_tiles = video.tiles
+_video_track = video.track
+_video_track_people = video.track_people

@@ -39,7 +39,7 @@ The engine is not to interpret the data or repeat what pydra does.
 | Backends | The model or library behind a tool; a tool can have several | beside each tool |
 | Pipelines | Functions made of tools and other pipelines | `packages/senselab/src/senselab/pipelines/` |
 | Evaluation | Compare tools on your own recordings, and check that they run | `packages/senselab/src/senselab/evaluation/` |
-| Model list | Which models, each at a fixed commit | `packages/senselab/src/senselab/data/catalogue.yaml` |
+| Model list | Which models, each at a fixed commit and with the short name of `sl.<tool>.models` | `packages/senselab/src/senselab/data/catalogue.yaml` |
 | Environments | One locked environment per group of backends | `packages/senselab/src/senselab/data/env_locks/` |
 | Datasets, licenses, results, provenance | What is known of each recording, who may use a model, what came out and from what | `packages/senselab-core/src/senselab_core/runtime/` |
 | Runner | Connects senselab to pydra, on a computer or a cluster | `packages/senselab-core/src/senselab_core/runtime/execution/` |

@@ -249,7 +249,7 @@ class Result:
     left out.
     """
 
-    outputs: dict[str, object]
+    outputs: dict[str, Any]
     origins: dict[str, Origin]
     store: Path = field(repr=False, compare=False)
     given: "GivenToCall" = field(repr=False, compare=False)
