@@ -67,6 +67,7 @@ for_children:
 - text.pii_spans
 not_for_children:
 - audio.backchannels
+- audio.describe
 - audio.diarize
 - audio.embedding_centre
 - audio.embedding_mean

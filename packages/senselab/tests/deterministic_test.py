@@ -119,6 +119,8 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         "audio.align/pasketti-phonetic": STEADY,
         "audio.align/qwen-aligner": STEADY,
         "audio.classify/transformers": STEADY,
+        "audio.describe/audio-flamingo-3": {"cuda": MAY},
+        "audio.describe/vllm": {"cuda": MAY},
         "audio.vocal_affect/transformers": STEADY,
         "audio.diarize/pyannote": STEADY,
         "audio.diarize/sortformer": STEADY,

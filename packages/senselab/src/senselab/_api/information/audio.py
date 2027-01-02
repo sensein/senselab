@@ -447,6 +447,40 @@ ABOUT: dict[str, About] = {
         ),
         backends={"transformers": "WavLM large with three regression outputs, the default and only one."},
     ),
+    "audio.describe": About(
+        questions=("recording-quality",),
+        inputs={
+            "audio": "The recording to describe, one channel, at 16 kHz, at most 600 s.",
+        },
+        outputs={
+            "description": Output(
+                measures="The text a language model writes in answer to `prompt` about the recording.",
+                units="Text.",
+                resolution="One text per recording.",
+            )
+        },
+        use="A first description in words of what a recording holds, or a free question about it.",
+        limits=(
+            "The description is written by a language model and may be wrong or invented. It is not a transcript, "
+            "and not a clinical statement.",
+            "Its accuracy is not evaluated.",
+            "Silence is not refused, and the model may describe sounds that are not there.",
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "A recording longer than 600 s is refused, never read in part; cut it first, for example with "
+            "`signal.windows`.",
+            "A reply cut off at `max_new_tokens` is absent, never a short answer; `results.reply_notes` counts them.",
+            "The default model needs an NVIDIA GPU with about 80 GB of memory.",
+            "Audio Flamingo 3 is for non-commercial research only and is refused until you allow it: "
+            '`allowed = {"nvidia/audio-flamingo-3-hf"}`, then '
+            "`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`. Its authors say that parts of "
+            "its training data were made under the Qwen Research License and OpenAI's terms of use.",
+        ),
+        backends={
+            "vllm": "Qwen3-Omni in vLLM's engine, the default; greedy, each recording alone, on an NVIDIA GPU.",
+            "audio-flamingo-3": "Audio Flamingo 3 by transformers, on a CPU or an NVIDIA GPU; greedy, each "
+            "recording alone.",
+        },
+    ),
     "audio.speaker_enrollment": About(
         questions=("who-is-speaking-and-when",),
         inputs={

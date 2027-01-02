@@ -437,6 +437,23 @@ entries:
     source: nvidia/canary-qwen-2.5b LICENSES at b1469e1bba1cfe140205529c79c434ca47180960 (the Canary-1B-Flash CC-BY-4.0 text and the Qwen3-1.7B Apache-2.0 notice; README license cc-by-4.0)
     verified: {date: 2026-12-15, how: manual}
     gated: false
+- id: nvidia/audio-flamingo-3-hf
+  name: AudioFlamingo3
+  gives: a description or an answer in words, for research only
+  revision: 7d4bae64ee29878af6504ae6f6bb3e40492838ad
+  tasks: [audio.describe]
+  backends: [audio-flamingo-3]
+  stacks: [transformers]
+  unused: [model-*.safetensors, model.safetensors.index.json, think/*, static/*.png]
+  default_for: []
+  max_input: {samples: 9600000, sampling_rate: 16000}
+  input:
+    audio_rate: {value: 16000, source: {file: processor_config.json, key: feature_extractor.sampling_rate}}
+  license:
+    expression: LicenseRef-NVIDIA-OneWay-Noncommercial
+    source: nvidia/audio-flamingo-3-hf static/NVIDIA_OneWay_Noncommercial_License.docx at 7d4bae64ee29878af6504ae6f6bb3e40492838ad (use is limited to non-commercial, which it says means research only); its README.md says that portions of the dataset generation are also subject to the Qwen Research License and OpenAI's Terms of Use
+    verified: {date: 2027-01-01, how: manual}
+    gated: false
 - id: Qwen/Qwen3-1.7B
   revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
   tasks: []
@@ -714,13 +731,17 @@ entries:
     gated: false
 - id: Qwen/Qwen3-Omni-30B-A3B-Instruct
   name: Qwen3Omni
-  gives: events that are seen or heard, for a first look
+  gives:
+    video.localize_events: events that are seen or heard, for a first look
+    audio.describe: a description or an answer in words
   revision: 26291f793822fb6be9555850f06dfe95f2d7e695
-  tasks: [video.localize_events]
+  tasks: [video.localize_events, audio.describe]
   backends: [vllm]
   stacks: [vllm]
-  default_for: [video.localize_events]
+  default_for: [video.localize_events, audio.describe]
   why_default:
+    audio.describe:
+      why: Its license is Apache-2.0 and it needs no sign-up; no other model here for this task does without an NVIDIA GPU or your acceptance of its terms.
     video.localize_events:
       why: Its license is Apache-2.0 and it needs no sign-up; no other model here runs without an NVIDIA GPU.
       more_accurate:

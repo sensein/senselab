@@ -35,6 +35,8 @@ DECLARED = {
     "audio.classify/transformers": CONV,
     "audio.classify/yamnet": {"cpu": FULL},
     "audio.vocal_affect/transformers": CONV,
+    "audio.describe/audio-flamingo-3": {"cuda": "bfloat16", "cpu": "float32"},
+    "audio.describe/vllm": {"cuda": "bfloat16"},
     "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
     "audio.enhance/clearvoice": {"cuda": FULL, "cpu": FULL},
     "audio.separate/clearvoice": {"cuda": FULL, "cpu": FULL},

@@ -98,12 +98,13 @@ groups:
     license (the hub card names it `nyra-health-non-commercial-research` with a LICENSE.md in the repository), and
     the audEERING Research License Agreement of the openSMILE wheel (its licenses/LICENSE grants non-commercial
     use, research included, and requires a license from audEERING for the rest), and the LICENSE of the py-feat
-    multitask face model (noncommercial research; the hub card names it `research-only`): commercial use is not granted,
+    multitask face model (noncommercial research; the hub card names it `research-only`), and the NVIDIA OneWay
+    Noncommercial License held as a document in the audio-flamingo-3-hf repository: commercial use is not granted,
     attribution is required.
   commercial_use: false
   copyleft: none
   attribution: true
-  ids: [CC-BY-NC-4.0, CC-BY-NC-ND-4.0, LicenseRef-nyra-health-non-commercial-research, LicenseRef-audEERING-Research, LicenseRef-py-feat-research-only]
+  ids: [CC-BY-NC-4.0, CC-BY-NC-ND-4.0, LicenseRef-nyra-health-non-commercial-research, LicenseRef-audEERING-Research, LicenseRef-py-feat-research-only, LicenseRef-NVIDIA-OneWay-Noncommercial]
 - derivation: >-
     Creative Commons NonCommercial with share-alike: commercial use is not granted and adaptations carry the
     same license.

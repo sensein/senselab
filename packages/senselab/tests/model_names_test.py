@@ -32,6 +32,7 @@ import senselab as sl
 __all__ = ["stand_in"]
 
 NAMES = {
+    "audio.describe": ["AudioFlamingo3", "Qwen3Omni"],
     "audio.align": ["Qwen3ForcedAligner", "MMS", "PaskettiPhonetic"],
     "audio.classify": ["AST", "Wav2Vec2Emotion", "YAMNet"],
     "audio.diarize": ["PyannoteCommunity1", "SortformerV1", "StreamingSortformerV2"],

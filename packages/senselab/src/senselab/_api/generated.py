@@ -83,6 +83,9 @@ import senselab.audio.tasks.classify.transformers_backend
 import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.vocal_affect.api
 import senselab.audio.tasks.vocal_affect.transformers_backend
+import senselab.audio.tasks.describe.api
+import senselab.audio.tasks.describe.audio_flamingo_backend
+import senselab.audio.tasks.describe.vllm_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.enhancement.clearvoice_backend
 import senselab.audio.tasks.separation.clearvoice_backend
@@ -2321,6 +2324,141 @@ class audio:
             min_length_s=min_length_s,
             backend_params=backend_params,
         )(audio, spans)
+
+    class Describe(ConfiguredTask):
+        """Describe a recording in words: answer `prompt` about it, as a text in `description`.
+
+        The configured, immutable task audio.describe v1 (transform): audio -> description.
+        `help(senselab.audio.describe)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.describe"
+
+        class _Models(Models):
+            AudioFlamingo3: str
+            Qwen3Omni: str
+
+        models = _Models("audio.describe")
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            prompt: str = UNSET,
+            max_new_tokens: int = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "prompt": prompt,
+                    "max_new_tokens": max_new_tokens,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            prompt: str = UNSET,
+            max_new_tokens: int = UNSET,
+        ) -> "audio.Describe":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "prompt": prompt,
+                    "max_new_tokens": max_new_tokens,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @with_models(Describe.models)
+    @staticmethod
+    @checked("audio.describe")
+    def describe(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        prompt: str = UNSET,
+        max_new_tokens: int = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Describe a recording in words: answer `prompt` about it, as a text in `description`.
+
+        Limits:
+            - The description is written by a language model and may be wrong or invented. It is not a
+              transcript, and not a clinical statement.
+            - Its accuracy is not evaluated.
+            - Silence is not refused, and the model may describe sounds that are not there.
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - A recording longer than 600 s is refused, never read in part; cut it first, for example with
+              `signal.windows`.
+            - A reply cut off at `max_new_tokens` is absent, never a short answer; `results.reply_notes`
+              counts them.
+            - The default model needs an NVIDIA GPU with about 80 GB of memory.
+            - Audio Flamingo 3 is for non-commercial research only and is refused until you allow it:
+              `allowed = {"nvidia/audio-flamingo-3-hf"}`, then
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`. Its authors say that
+              parts of its training data were made under the Qwen Research License and OpenAI's terms of
+              use.
+            - On cuda, `audio-flamingo-3` and `vllm` may not be reproducible: another run may answer the
+              same input differently, by how much is not known.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `cut_off`, replies that ended at `max_new_tokens`.
+
+        Args:
+            audio: The recording to describe, one channel, at 16 kHz, at most 600 s.
+
+        Outputs:
+            description: The text a language model writes in answer to `prompt` about the recording.
+
+        `senselab.describe("audio.describe")` has every setting, with its default and range.
+
+        Run `audio.Describe` on the inputs: exactly `audio.Describe(model, **params)(...)`.
+        """
+        return _audio_Describe(
+            model,
+            prompt=prompt,
+            max_new_tokens=max_new_tokens,
+            backend_params=backend_params,
+        )(audio)
 
     class WordConsensus(ConfiguredTask):
         """Make one transcript of several recognizers' `transcripts` of one recording, and say how far they
@@ -16149,6 +16287,7 @@ _audio_Align = audio.Align
 _audio_Augment = audio.Augment
 _audio_Backchannels = audio.Backchannels
 _audio_Classify = audio.Classify
+_audio_Describe = audio.Describe
 _audio_Diarize = audio.Diarize
 _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
@@ -16267,6 +16406,7 @@ _audio_align = audio.align
 _audio_augment = audio.augment
 _audio_backchannels = audio.backchannels
 _audio_classify = audio.classify
+_audio_describe = audio.describe
 _audio_diarize = audio.diarize
 _audio_embedding_centre = audio.embedding_centre
 _audio_embedding_mean = audio.embedding_mean

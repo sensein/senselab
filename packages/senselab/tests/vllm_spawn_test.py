@@ -4,6 +4,7 @@ import re
 from importlib import resources
 
 import pytest
+import senselab.audio.tasks.describe.vllm_backend  # noqa: F401
 import senselab.video.tasks.describe_scene.vllm_backend  # noqa: F401 - declare the backends
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.launch import launch, worker_variables
@@ -27,6 +28,7 @@ def test_every_worker_that_runs_vllm_in_process_launches_with_spawn() -> None:
         if b.env.kind == "isolated" and _pins_vllm(b.env.name)
     ]
     assert sorted(f"{b.task}/{b.name}" for b in engines) == [
+        "audio.describe/vllm",
         "text.judge_masking/glimmer",
         "video.describe_scene/vllm",
         "video.localize_events/glimmer",

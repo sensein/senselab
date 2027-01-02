@@ -123,6 +123,7 @@ SAMPLES: dict[str, dict[str, str]] = {
     "audio.embeddings": {"audio": _READ},
     "audio.classify": {"audio": _NOISY},
     "audio.vocal_affect": {"audio": _READ},
+    "audio.describe": {"audio": _READ},
     "audio.enhance": {"audio": _NOISY},
     "audio.scene_quality": {"audio": _NOISY},
     "audio.voice_features": {"audio": _READ},

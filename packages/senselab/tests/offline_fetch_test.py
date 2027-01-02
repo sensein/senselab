@@ -39,6 +39,15 @@ pytestmark = pytest.mark.logic
 
 SPEECH = CATALOGUE.default("audio.speech_to_text").ref
 READ_BY = {
+    "nvidia/audio-flamingo-3-hf": (
+        "chat_template.jinja",
+        "config.json",
+        "generation_config.json",
+        "model.safetensors",
+        "processor_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+    ),
     "openai/whisper-large-v3": ("config.json", "model.safetensors", "preprocessor_config.json"),
     "facebook/mms-1b-all": (*ADAPTER_FILES, "adapter.eng.safetensors"),
     "facebook/vjepa2-vitl-fpc64-256": ("config.json", "model.safetensors", "video_preprocessor_config.json"),

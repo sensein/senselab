@@ -5564,6 +5564,7 @@ worker mono and stereo at two rates. Where the model's publisher states the same
 | jh4574/yamnet | 16 kHz mono | README of YAMNet in tensorflow/models |
 | maai-kyoto/vap_en_kyoto | 16 kHz, one speaker in each of two channels | readme/vap.md of MaAI |
 | Qwen/Qwen3-Omni-30B-A3B-Instruct | 16 kHz | preprocessor_config.json, `sampling_rate` |
+| nvidia/audio-flamingo-3-hf | 16 kHz | processor_config.json, `feature_extractor.sampling_rate` |
 
 `transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
 which the catalogue states. `opensmile` takes any rate.
@@ -5926,3 +5927,27 @@ would hold a mask of 2 x 32768 x 32768 values before any hidden state. Models wi
 
 `google/embeddinggemma-2: 8192`: its card gives one context of 8192 tokens for every input, and no file of the
 repository states it (`text_config.max_position_embeddings` is 262144, the tokenizer sets no limit).
+
+## packages/senselab/src/senselab/audio/data/describe.yaml
+
+### prompt
+
+The caption prompt that 1.x's users sent to Audio Flamingo 3. Both models take it. Not compared with another wording.
+
+### max_new_tokens
+
+500, the default of 1.x. A reply that reaches it is absent.
+
+## packages/senselab/src/senselab/audio/tasks/describe/reply.py
+
+### MAX_AUDIO_SECONDS
+
+600 s, one limit for both backends. Audio Flamingo 3's processor takes 600 s (`max_audio_len`) and cuts longer audio
+with only a log line, and its card states the same cap. Qwen3-Omni has no such cap in its processor (`truncation`
+False); its bound is the engine's context, which is longer. 600 s keeps the two backends alike.
+
+## packages/senselab/src/senselab/data/server_settings/describe_audio_vllm.yaml
+
+### settings
+
+Those of `localize_events_vllm.yaml`, with one audio and no video or image in a request.

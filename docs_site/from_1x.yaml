@@ -487,8 +487,9 @@ rows:
   status: renamed or merged
 - area: Other
   1x: describe_audios (Audio Flamingo 3)
-  tasks: []
-  status: not planned yet
+  tasks: [audio.describe]
+  status: partial
+  note: Audio Flamingo 3 is not the default; only its base model runs, one recording at a time, without the think adapter, prefix stripping, or batching.
 - area: Other
   1x: turn-taking projection (VAP)
   tasks: []

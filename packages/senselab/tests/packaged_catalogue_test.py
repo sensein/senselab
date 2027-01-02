@@ -151,6 +151,7 @@ def test_packaged_catalogue_loads() -> None:
             LOCALIZE_MODEL,
             GLIMMER_MODEL,
             DESCRIBE_MODEL,
+            "nvidia/audio-flamingo-3-hf",
             PEOPLE_MODEL,
             AFFECT_MODEL,
         )

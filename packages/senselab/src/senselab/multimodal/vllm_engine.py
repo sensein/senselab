@@ -89,9 +89,11 @@ class OfflineEngine:
             raise
 
     def generate(
-        self, request: Mapping[str, Any], schema: Mapping[str, Any], max_new_tokens: int, what: str
+        self, request: Mapping[str, Any], schema: Mapping[str, Any] | None, max_new_tokens: int, what: str
     ) -> Generated:
-        """Return the reply to `request`, constrained to the JSON `schema`; `what` names the request in a refusal.
+        """Return the reply to `request`, constrained to the JSON `schema` unless it is None.
+
+        `what` names the request in a refusal.
 
         Raises:
             Refused: if the engine refuses the request as too long for its context or encoder cache (`too_long`).
@@ -104,7 +106,7 @@ class OfflineEngine:
         sampling = SamplingParams(
             temperature=0,
             max_tokens=max_new_tokens,
-            structured_outputs=StructuredOutputsParams(json=dict(schema)),
+            structured_outputs=None if schema is None else StructuredOutputsParams(json=dict(schema)),
         )
         try:
             [out] = self.llm.generate(dict(request), sampling, use_tqdm=False)

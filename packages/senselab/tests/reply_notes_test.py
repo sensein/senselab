@@ -43,6 +43,7 @@ def test_the_page_of_a_task_says_what_each_of_its_counts_means() -> None:
     """Each declared count is in the limits of its task, those of a reply with where to read them."""
     specs = [spec for spec in packaged().registry.tasks() if spec.reply_changes or spec.other_counts]
     assert {spec.name for spec in specs if spec.reply_changes} == {
+        "audio.describe",
         "audio.speech_to_text",
         "text.dialogue_acts",
         "video.describe_scene",

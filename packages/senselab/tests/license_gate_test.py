@@ -32,6 +32,7 @@ NON_COMMERCIAL = {
     "facebook/mms-1b-all",
     "py-feat/face_multitask_v2",
     "coml/VTC-2",
+    "nvidia/audio-flamingo-3-hf",
 }
 ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 EMOTIEFF = (

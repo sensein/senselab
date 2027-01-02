@@ -14,6 +14,7 @@ __all__ = [
     "Augment",
     "Backchannels",
     "Classify",
+    "Describe",
     "Diarize",
     "EmbeddingCentre",
     "EmbeddingMean",
@@ -40,6 +41,7 @@ __all__ = [
     "augment",
     "backchannels",
     "classify",
+    "describe",
     "diarize",
     "embedding_centre",
     "embedding_mean",
@@ -70,6 +72,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import _audio_augment as augment
     from senselab._api.generated import _audio_backchannels as backchannels
     from senselab._api.generated import _audio_classify as classify
+    from senselab._api.generated import _audio_describe as describe
     from senselab._api.generated import _audio_diarize as diarize
     from senselab._api.generated import _audio_embedding_centre as embedding_centre
     from senselab._api.generated import _audio_embedding_mean as embedding_mean
@@ -97,6 +100,7 @@ if TYPE_CHECKING:
     Augment = _namespace.Augment
     Backchannels = _namespace.Backchannels
     Classify = _namespace.Classify
+    Describe = _namespace.Describe
     Diarize = _namespace.Diarize
     EmbeddingCentre = _namespace.EmbeddingCentre
     EmbeddingMean = _namespace.EmbeddingMean

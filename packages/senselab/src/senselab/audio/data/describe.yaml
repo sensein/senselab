@@ -1,0 +1,7 @@
+format: describe-settings@1.0
+# The packaged settings of `audio.describe`.
+
+# The prompt sent with each recording.
+prompt: Generate a detailed caption for the input audio.
+# The most tokens of one reply; a reply cut off there is absent, not a short answer.
+max_new_tokens: 500
