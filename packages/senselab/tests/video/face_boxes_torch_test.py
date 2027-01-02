@@ -107,7 +107,7 @@ def test_metrika_is_the_default_and_runs_without_a_permission(tmp_path: Path) ->
 
 @logic
 def test_retinaface_is_refused_with_the_line_that_accepts_it(tmp_path: Path) -> None:
-    """The refusal says what is unknown and on what it was trained, and its last line allows it."""
+    """The refusal says that no license is stated, and its last line allows it."""
     video = synth_video(tmp_path / "one.avi", frames=2)
     [spec] = [b for b in REGISTRY.backends("video.face_boxes") if b.name == "retinaface"]
     entry = packaged().catalogue.backend_entry(spec)
@@ -116,7 +116,7 @@ def test_retinaface_is_refused_with_the_line_that_accepts_it(tmp_path: Path) -> 
         sl.video.face_boxes(video, _whole(video), model=f"{entry.id}@{entry.revision}")
     assert refused.value.envelope.code == "license_refused"
     said = str(refused.value)
-    assert "LicenseRef-none-stated" in said and "WIDER FACE" in said
+    assert "LicenseRef-none-stated" in said and "WIDER FACE" not in said
     assert 'accept={"akhaliq/RetinaFace-R50"}' in said.splitlines()[-1]
 
 

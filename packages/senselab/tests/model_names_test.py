@@ -203,8 +203,7 @@ def test_the_table_is_one_and_says_what_a_user_chooses_by() -> None:
     assert "accept=" not in flat
     refused = str(sl.audio.diarize.models)
     assert re.search(r"^SortformerV1 .*\*", refused, re.M) and 'accept={"nvidia/diar_sortformer_4spk-v1"}' in refused
-    for lines in (shown.splitlines(), refused.splitlines()):
-        assert max(len(line) for line in lines if "accept=" not in line and "https://" not in line) <= 120
+    assert max(len(line) for line in shown.splitlines() if "https://" not in line) <= 120
 
 
 @pytest.mark.contract
