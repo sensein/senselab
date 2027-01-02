@@ -146,6 +146,26 @@ def test_max_new_tokens(monkeypatch: pytest.MonkeyPatch, kind: str, kwargs: dict
     assert pipe.calls[0][1]["generate_kwargs"].get("max_new_tokens") == expected
 
 
+@pytest.mark.parametrize(
+    ("kind", "kwargs", "watched"),
+    [("seq2seq_whisper", {}, True), ("seq2seq_whisper", {"chunk_length_s": 30}, True), ("ctc", {}, False)],
+)
+def test_token_limit_is_watched(monkeypatch: pytest.MonkeyPatch, kind: str, kwargs: dict, watched: bool) -> None:
+    """Every Whisper call, chunked or not, counts the windows that end at the token limit."""
+    import senselab.audio.tasks.speech_to_text.huggingface as hf_asr
+
+    seen: list[object] = []
+    real = hf_asr.capture_token_confidence
+
+    def spy(*args: Any, **given: Any) -> Any:  # noqa: ANN401
+        seen.append(given["at_limit"])
+        return real(*args, **given)
+
+    monkeypatch.setattr(hf_asr, "capture_token_confidence", spy)
+    _run(monkeypatch, _Pipe(kind), [5], **kwargs)
+    assert [value is not None for value in seen] == [watched]
+
+
 def test_pipeline_cache_tells_chunking_modes_apart(monkeypatch: pytest.MonkeyPatch) -> None:
     """The default, ``0`` and ``30`` build separate pipelines; the default passes no chunk length."""
     import senselab.audio.tasks.speech_to_text.huggingface as hf_asr

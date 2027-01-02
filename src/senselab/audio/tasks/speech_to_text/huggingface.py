@@ -349,7 +349,7 @@ class HuggingFaceASR:
         start_time_transcription = time.time()
         no_speech_token_id, special_token_ids = whisper_token_ids(pipe)
         script_lines: List[ScriptLine] = []
-        at_limit: Optional[List[int]] = [] if sequential else None
+        at_limit: Optional[List[int]] = [] if is_whisper else None
         for group in groups:
             # Long-form decoding predicts timestamps even when the caller wants none.
             text_only_long = not return_timestamps and any(is_long[i] for i in group)
