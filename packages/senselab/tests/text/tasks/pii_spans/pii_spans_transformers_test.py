@@ -353,7 +353,7 @@ def test_backend_serves_the_catalogue_model_and_declares_its_isolated_env() -> N
     assert spec.env.kind == "isolated" and spec.env.name == "pii-spans" and spec.worker in spec.worker_sources
     entry = CATALOGUE.entry(worker.MODEL_ID)
     assert list(entry.backends) == ["transformers", "vllm"] and spec.stack in entry.stacks
-    assert list(entry.default_for) == ["text.pii_spans"]
+    assert "text.pii_spans" in entry.default_for
     only = ExecutionProfile.load("laptop", {"stack_preferences": {"text.pii_spans": ["transformers"]}})
     placed = resolve_execution(REGISTRY.spec("text.pii_spans"), entry, only, HOST, REGISTRY, CATALOGUE)
     assert placed.backend.name == "transformers"

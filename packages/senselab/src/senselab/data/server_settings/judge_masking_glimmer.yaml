@@ -1,0 +1,17 @@
+format: server-settings@2.0
+# The vLLM engine of backend `glimmer` of `text.judge_masking`, each key the engine argument of its name.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+settings:
+  # Tokens of one request: the prompt, and the reply with its reasoning.
+  max_model_len: 32768
+  # Texts are asked about one at a time.
+  max_num_seqs: 1
+  # The share of the device's memory the engine takes.
+  gpu_memory_utilization: 0.9
+  kv_cache_dtype: auto
+  generation_config: vllm
+  # The task is text only.
+  limit_mm_per_prompt: {image: 0, video: 0, audio: 0}
+  enable_prefix_caching: false
+  mm_processor_cache_gb: 0
+  flashinfer_sampler: false

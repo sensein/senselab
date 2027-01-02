@@ -50,6 +50,24 @@ __all__ = [
 
 if TYPE_CHECKING:
     from senselab._api.generated import video as _namespace
+    from senselab._api.generated import _video_active_speaker as active_speaker
+    from senselab._api.generated import _video_body_pose as body_pose
+    from senselab._api.generated import _video_describe_scene as describe_scene
+    from senselab._api.generated import _video_embeddings as embeddings
+    from senselab._api.generated import _video_face_boxes as face_boxes
+    from senselab._api.generated import _video_face_embeddings as face_embeddings
+    from senselab._api.generated import _video_face_landmarks as face_landmarks
+    from senselab._api.generated import _video_facial_affect as facial_affect
+    from senselab._api.generated import _video_frame_metrics as frame_metrics
+    from senselab._api.generated import _video_gaze as gaze
+    from senselab._api.generated import _video_kinematics as kinematics
+    from senselab._api.generated import _video_localize_events as localize_events
+    from senselab._api.generated import _video_match_boxes as match_boxes
+    from senselab._api.generated import _video_sample_frames as sample_frames
+    from senselab._api.generated import _video_standardize as standardize
+    from senselab._api.generated import _video_tiles as tiles
+    from senselab._api.generated import _video_track as track
+    from senselab._api.generated import _video_track_people as track_people
 
     ActiveSpeaker = _namespace.ActiveSpeaker
     BodyPose = _namespace.BodyPose
@@ -69,24 +87,6 @@ if TYPE_CHECKING:
     Tiles = _namespace.Tiles
     Track = _namespace.Track
     TrackPeople = _namespace.TrackPeople
-    active_speaker = _namespace.active_speaker
-    body_pose = _namespace.body_pose
-    describe_scene = _namespace.describe_scene
-    embeddings = _namespace.embeddings
-    face_boxes = _namespace.face_boxes
-    face_embeddings = _namespace.face_embeddings
-    face_landmarks = _namespace.face_landmarks
-    facial_affect = _namespace.facial_affect
-    frame_metrics = _namespace.frame_metrics
-    gaze = _namespace.gaze
-    kinematics = _namespace.kinematics
-    localize_events = _namespace.localize_events
-    match_boxes = _namespace.match_boxes
-    sample_frames = _namespace.sample_frames
-    standardize = _namespace.standardize
-    tiles = _namespace.tiles
-    track = _namespace.track
-    track_people = _namespace.track_people
 
 
 def __getattr__(name: str) -> Any:

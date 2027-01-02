@@ -57,6 +57,7 @@ def models_page(catalogue: Catalogue | None = None) -> str:
     rows = [
         (
             f"`{e.id}`",
+            f"`{e.name}`" if e.name else "-",
             f"`{e.revision[:12]}`",
             ", ".join(e.tasks),
             ", ".join([*e.backends, *(f"{b} (companion)" for b in companion_of.get(e.id, ()))]),
@@ -69,7 +70,17 @@ def models_page(catalogue: Catalogue | None = None) -> str:
         )
         for e in entries
     ]
-    header = ["Model", "Revision", "Tasks", "Backends", "Default for", "License", "Commercial use", "Runs by default"]
+    header = [
+        "Model",
+        "Name",
+        "Revision",
+        "Tasks",
+        "Backends",
+        "Default for",
+        "License",
+        "Commercial use",
+        "Runs by default",
+    ]
     header += ["Copyleft", "Gated"]
     return f"""{BADGES["2x"]}
 

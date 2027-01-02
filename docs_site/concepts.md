@@ -24,8 +24,8 @@ the same, with the units of each output and every setting of the task and its ba
 
 ## Choosing a backend
 
-The model picks the backend: `model=` takes an id and commit as a task page's model table writes them, and runs on a
-backend that serves it. Where several serve one model, the first listed runs, unless the execution profile's
+The model picks the backend: `model=` takes a name of the tool's `models`, or an id and commit as the tool's page
+writes them, and runs on a backend that serves it. Where several serve one model, the first listed runs, unless the execution profile's
 `stack_preferences` name another by its stack, or by its own name:
 
 ```python
@@ -52,7 +52,8 @@ To choose another model:
 - **What it runs on**: the tool's page has the devices and the GPU memory, and [Runs on](runs_on.html) the recordings it
   was tried on.
 
-Then pass it as `model=`. `sl.describe(task)["default_model_why"]` says why a tool has the default it has.
+Then pass it as `model=`: `sl.video.body_pose.models` prints the models of a tool, and
+`sl.video.body_pose.models.RTMW` is one of them. `sl.describe(task)["default_model_why"]` says why a tool has the default it has.
 
 ## Runs
 

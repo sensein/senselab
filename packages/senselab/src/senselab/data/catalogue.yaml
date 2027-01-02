@@ -1,11 +1,15 @@
-format: catalogue@2.7
+format: catalogue@2.8
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
 # the model is the default of, and `why_default` says why, with a model that was measured to be more accurate.
+# `name` is what people write in code for a model that a tool takes: it stays when the commit moves. `gives` says
+# what the model gives, as the table of a tool's models shows it.
 # `languages` are those of the card, stated for a model made for certain languages whose
 # backend does not list what it takes, or that takes fewer than its backend.
 entries:
 - id: openai/whisper-large-v3-turbo
+  name: WhisperLargeV3Turbo
+  gives: text in many languages, with times
   revision: 41f01f3fe87f28c78e2fbf8b568835947dd65ed9
   tasks: [audio.speech_to_text]
   backends: [transformers]
@@ -22,6 +26,8 @@ entries:
     verified: {date: 2026-11-01, how: hf-card}
     gated: false
 - id: nyralabs/CrisperWhisper2.0_turbo
+  name: CrisperWhisper2Turbo
+  gives: verbatim text that keeps fillers and repetitions, with word times
   revision: de0369c8a68025b7f6e86387b6eb5a3b369787c8
   tasks: [audio.speech_to_text]
   backends: [crisperwhisper]
@@ -35,6 +41,8 @@ entries:
     verified: {date: 2026-11-01, how: hf-card}
     gated: false
 - id: pyannote/speaker-diarization-community-1
+  name: PyannoteCommunity1
+  gives: turns of any number of speakers; takes a known number of speakers
   revision: 3533c8cf8e369892e6b79ff1bf80f7b0286a54ee
   tasks: [audio.diarize]
   backends: [pyannote]
@@ -46,6 +54,8 @@ entries:
     verified: {date: 2026-11-01, how: hf-card}
     gated: true
 - id: speechbrain/spkrec-ecapa-voxceleb
+  name: ECAPA
+  gives: vectors that tell speakers apart
   revision: 0f99f2d0ebe89ac095bcc5903c4dd8f72b367286
   tasks: [audio.embeddings]
   backends: [speechbrain]
@@ -60,6 +70,8 @@ entries:
     verified: {date: 2026-11-01, how: hf-card}
     gated: false
 - id: facebook/wav2vec2-base
+  name: Wav2Vec2Base
+  gives: general vectors of speech, layer by layer
   revision: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8
   tasks: [audio.embeddings]
   backends: [transformers]
@@ -73,6 +85,8 @@ entries:
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
 - id: openai/whisper-large-v3
+  name: WhisperLargeV3
+  gives: general vectors of speech, layer by layer, from Whisper's encoder
   revision: 06f233fe06e710322aca913c1bc4249a0d71fce1
   tasks: [audio.embeddings]
   backends: [transformers]
@@ -87,6 +101,8 @@ entries:
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
 - id: MIT/ast-finetuned-audioset-10-10-0.4593
+  name: AST
+  gives: scores of the 527 sound labels of AudioSet
   revision: f826b80d28226b62986cc218e5cec390b1096902
   tasks: [audio.classify]
   backends: [transformers]
@@ -104,6 +120,8 @@ entries:
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
 - id: superb/wav2vec2-base-superb-er
+  name: Wav2Vec2Emotion
+  gives: scores of four emotions in a voice (neutral, happy, angry, sad)
   revision: 441a7599c3b22107314dcbd9166621c5c83f2cc5
   tasks: [audio.classify]
   backends: [transformers]
@@ -118,6 +136,8 @@ entries:
     gated: false
   unclear: its card names the training data IEMOCAP, whose release form allows internal research only and no commercial use (https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf)
 - id: 3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes
+  name: OdysseyWavLM
+  gives: valence, arousal, and dominance heard in a voice
   revision: 00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9
   tasks: [audio.vocal_affect]
   backends: [transformers]
@@ -138,6 +158,8 @@ entries:
     gated: false
   unclear: its card names the training data MSP-Podcast, whose academic license allows internal non-commercial research only (https://lab-msp.com/MSP/publications/Busso-FDPDTUA-MSP-Podcast-v4.pdf)
 - id: cardiffnlp/twitter-roberta-base-sentiment-latest
+  name: TwitterRoBERTaSentiment
+  gives: scores of negative, neutral, and positive sentiment
   revision: 3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
   tasks: [text.classify]
   backends: [transformers]
@@ -153,6 +175,8 @@ entries:
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
 - id: j-hartmann/emotion-english-distilroberta-base
+  name: EmotionDistilRoBERTa
+  gives: scores of emotions in English text
   revision: 0e1cd914e3d46199ed785853e12b57304e04178b
   tasks: [text.classify]
   backends: [transformers]
@@ -165,6 +189,8 @@ entries:
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
 - id: jh4574/yamnet
+  name: YAMNet
+  gives: scores of 521 sound labels of AudioSet
   revision: da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7
   tasks: [audio.classify]
   backends: [yamnet]
@@ -181,6 +207,8 @@ entries:
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
 - id: speechbrain/sepformer-wham16k-enhancement
+  name: SepFormer
+  gives: the speech with less noise
   revision: 90b3c5c3ffe3e04387b566715ab5fff36ec7b9d9
   tasks: [audio.enhance]
   backends: [sepformer]
@@ -196,6 +224,8 @@ entries:
     gated: false
   unclear: its card names the training data WHAM!, which has non-commercial terms (CC BY-NC 4.0, http://wham.whisper.ai/)
 - id: pyannote/brouhaha
+  name: Brouhaha
+  gives: speech presence, signal-to-noise ratio, and room clarity, frame by frame
   revision: c93c9b537732dd50c28c0366c73f560c3a7aeb02
   tasks: [audio.scene_quality]
   backends: [brouhaha]
@@ -210,6 +240,8 @@ entries:
     verified: {date: 2026-12-15, how: hf-card}
     gated: true
 - id: maai-kyoto/vap_en_kyoto
+  name: VAPEnglish
+  gives: who of two speakers is likely to speak next, frame by frame
   revision: 8450d1d8bba95f1e240a82667b29cbc105b4ef78
   tasks: [audio.turn_taking]
   backends: [maai]
@@ -258,6 +290,8 @@ entries:
     verified: {date: 2026-12-27, how: manual}
     gated: false
 - id: nvidia/diar_sortformer_4spk-v1
+  name: SortformerV1
+  gives: turns of at most four speakers, with overlaps
   revision: 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996
   tasks: [audio.diarize]
   backends: [sortformer]
@@ -269,6 +303,8 @@ entries:
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
 - id: nvidia/diar_streaming_sortformer_4spk-v2
+  name: StreamingSortformerV2
+  gives: turns of at most four speakers, with overlaps
   revision: 84edd514b8ef68004c10086918cd62f2148cbd59
   tasks: [audio.diarize]
   backends: [sortformer]
@@ -283,6 +319,8 @@ entries:
     verified: {date: 2026-12-29, how: hf-card}
     gated: false
 - id: nvidia/canary-qwen-2.5b
+  name: CanaryQwen
+  gives: English text without word times, from at most 40 s
   revision: b1469e1bba1cfe140205529c79c434ca47180960
   tasks: [audio.speech_to_text]
   backends: [canary-qwen]
@@ -307,14 +345,21 @@ entries:
     verified: {date: 2026-12-15, how: manual}
     gated: false
 - id: google/gemma-4-31B-it-qat-w4a16-ct
+  name: Gemma4_31B
+  gives:
+    text.pii_spans: names, places, dates, and the other categories asked for, found by a general language model (31B)
+    text.dialogue_acts: the act of each turn, chosen by a general language model (31B)
+    text.judge_masking: a list of what a masking left, by a general language model (31B)
   revision: 52f3f65bc7a02d555763bc923bd1d9094898219d
-  tasks: [text.pii_spans, text.dialogue_acts]
+  tasks: [text.pii_spans, text.dialogue_acts, text.judge_masking]
   backends: [transformers, vllm]
   stacks: [transformers, vllm]
-  default_for: [text.pii_spans]
+  default_for: [text.pii_spans, text.judge_masking]
   why_default:
     text.pii_spans:
-      why: Its license is Apache-2.0 and it needs no sign-up; no other model here does this task.
+      why: Its license is Apache-2.0 and it needs no sign-up; no other model here runs without an NVIDIA GPU.
+    text.judge_masking:
+      why: Its license is Apache-2.0 and it needs no sign-up; no other model here does this task without an NVIDIA GPU.
   # 4-bit weights in every config group; what is not quantized, and the activations, in the config's dtype, bfloat16.
   precision:
     value: w4a16
@@ -327,6 +372,8 @@ entries:
     verified: {date: 2026-11-01, how: hf-card}
     gated: false
 - id: Cloudflare/clairic
+  name: Clairic
+  gives: values found in the text for each category asked for (27B)
   revision: 2c161be5cc71bacd6605b99a8c07547e58cfa434
   tasks: [text.pii_spans]
   backends: [clairic]
@@ -338,6 +385,8 @@ entries:
     verified: {date: 2026-12-28, how: hf-card}
     gated: false
 - id: Cloudflare/clairic-flash
+  name: ClairicFlash
+  gives: as Clairic, in less memory (9B)
   revision: 36ad68b999560f56b57ef16a22180f8cb83c6d77
   tasks: [text.pii_spans]
   backends: [clairic-flash]
@@ -349,8 +398,12 @@ entries:
     verified: {date: 2026-12-28, how: hf-card}
     gated: false
 - id: Cloudflare/clef  # languages: not stated on the card
+  name: Clef
+  gives:
+    text.decide: probabilities of the answers you offer to a question (27B)
+    text.judge_masking: a probability for each kind of detail that a masking may have left (27B)
   revision: 171287b2571042abec9e7b99752aee58216b0ed0
-  tasks: [text.decide]
+  tasks: [text.decide, text.judge_masking]
   backends: [clef]
   stacks: [transformers]
   default_for: [text.decide]
@@ -363,6 +416,8 @@ entries:
     verified: {date: 2026-12-29, how: hf-card}
     gated: false
 - id: Cloudflare/clef-flash  # languages: not stated on the card
+  name: ClefFlash
+  gives: as Clef, faster and in less memory (9B)
   revision: 22b75507981345858dd152fbd9a6f8c0c4068b0a
   tasks: [text.decide]
   backends: [clef-flash]
@@ -374,6 +429,8 @@ entries:
     verified: {date: 2026-12-29, how: hf-card}
     gated: false
 - id: Qwen/Qwen3-ASR-1.7B
+  name: Qwen3ASR
+  gives: text in many languages, with word times
   revision: 7278e1e70fe206f11671096ffdd38061171dd6e5
   tasks: [audio.speech_to_text]
   backends: [qwen-asr]
@@ -386,6 +443,8 @@ entries:
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
 - id: drivendata/pasketti-word
+  name: PaskettiWord
+  gives: English text of children's speech, with word times
   revision: 7756647568342982e5f9777f1c34fdcd5fa59866
   tasks: [audio.speech_to_text]
   backends: [qwen-asr]
@@ -410,6 +469,8 @@ entries:
     verified: {date: 2026-12-27, how: manual}
     gated: false
 - id: Qwen/Qwen3-ForcedAligner-0.6B
+  name: Qwen3ForcedAligner
+  gives: times of the words in many languages, in segments of at most 180 s
   revision: c7cbfc2048c462b0d63a45797104fc9db3ad62b7
   tasks: [audio.align]
   backends: [qwen-aligner]
@@ -422,6 +483,8 @@ entries:
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
 - id: facebook/mms-1b-all
+  name: MMS
+  gives: times of the words in 28 languages
   revision: 3d33597edbdaaba14a8e858e2c8caa76e3cec0cd
   tasks: [audio.align]
   backends: [mms]
@@ -437,6 +500,8 @@ entries:
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
 - id: drivendata/pasketti-phonetic
+  name: PaskettiPhonetic
+  gives: phones of children's speech as they were said, with word boundaries
   revision: 675dfe392a2af7050f1374eeab4458cb1f003b3e
   tasks: [audio.align]
   backends: [pasketti-phonetic]
@@ -452,6 +517,8 @@ entries:
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
 - id: facebook/sam3
+  name: SAM3
+  gives: a box of each person in each frame, followed over time
   revision: 3c879f39826c281e95690f02c7821c4de09afae7
   tasks: [video.track_people]
   backends: [transformers]
@@ -467,6 +534,8 @@ entries:
     verified: {date: 2026-12-29, how: hf-card}
     gated: true
 - id: facebook/vjepa2-vitl-fpc64-256
+  name: VJEPA2Large
+  gives: a vector of each clip, from the large encoder
   revision: b3c1679b7c34d3255ef3547f27c7b226aefab26f
   tasks: [video.embeddings]
   backends: [transformers]
@@ -482,6 +551,8 @@ entries:
     verified: {date: 2026-12-22, how: hf-card}
     gated: false
 - id: facebook/vjepa2-vitg-fpc64-256
+  name: VJEPA2Giant
+  gives: a vector of each clip, from the giant encoder
   revision: 875c192b7b704b87d1e1d99345769632dd5f739a
   tasks: [video.embeddings]
   backends: [transformers]
@@ -494,6 +565,8 @@ entries:
     verified: {date: 2026-12-22, how: hf-card}
     gated: false
 - id: Qwen/Qwen3-Omni-30B-A3B-Instruct
+  name: Qwen3Omni
+  gives: events that are seen or heard, for a first look
   revision: 26291f793822fb6be9555850f06dfe95f2d7e695
   tasks: [video.localize_events]
   backends: [vllm]
@@ -514,8 +587,12 @@ entries:
     verified: {date: 2026-12-22, how: hf-card}
     gated: false
 - id: meta-models/Muse-Glimmer-1.5-30B
+  name: MuseGlimmer1_5
+  gives:
+    video.localize_events: events that are seen; experimental
+    text.judge_masking: a list of what a masking left, by a general language model (30B)
   revision: 4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa
-  tasks: [video.localize_events]
+  tasks: [video.localize_events, text.judge_masking]
   backends: [glimmer]
   stacks: [vllm]
   default_for: []
@@ -525,6 +602,8 @@ entries:
     verified: {date: 2026-12-27, how: manual}
     gated: false
 - id: Qwen/Qwen3-VL-4B-Instruct
+  name: Qwen3VL_4B
+  gives: a description of the surroundings a frame shows
   revision: ebb281ec70b05090aa6165b016eac8ec08e71b17
   tasks: [video.describe_scene]
   backends: [transformers, vllm]
@@ -539,6 +618,8 @@ entries:
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
 - id: metrika-labs/FaceDetector-medium
+  name: MetrikaFaceDetector
+  gives: face boxes and scores, without points
   revision: c5daea0ecaa32d8234011081983b379c7d7a17dd
   tasks: [video.face_boxes]
   backends: [metrika]
@@ -557,6 +638,8 @@ entries:
     verified: {date: 2026-12-29, how: manual}
     gated: false
 - id: akhaliq/RetinaFace-R50
+  name: RetinaFace
+  gives: face boxes, scores, and five points; more small and turned faces
   revision: 4d828b4f30bb721ab59957024abecd42ffe88a13
   tasks: [video.face_boxes]
   backends: [retinaface]
@@ -569,6 +652,8 @@ entries:
     gated: false
   unclear: nobody states terms for these weights, and they were trained on WIDER FACE, whose page (http://shuoyang1213.me/WIDERFACE/) says "Creative Common License (cc by-nc-nd)"
 - id: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range
+  name: BlazeFace
+  gives: face boxes, scores, and points with the ears, within about 5 meters
   revision: 6bc74b6a14695b84caafcfb763b14ee633f02f60
   tasks: [video.face_boxes]
   backends: [mediapipe]
@@ -580,6 +665,8 @@ entries:
     verified: {date: 2026-12-29, how: manual}
     gated: false
 - id: litert-community/MediaPipe-FaceLandmarker
+  name: MediaPipeFaceLandmarker
+  gives: head pose, iris offset, mouth opening, and 52 expression scores
   revision: cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1
   tasks: [video.face_landmarks]
   backends: [mediapipe]
@@ -594,6 +681,8 @@ entries:
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
 - id: https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite
+  name: MoveNet
+  gives: 17 points of the body in 2D, without feet, hands, or face; the fastest
   revision: 41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3
   tasks: [video.body_pose]
   backends: [movenet]
@@ -612,6 +701,8 @@ entries:
     verified: {date: 2026-12-29, how: manual}
     gated: false
 - id: litert-community/MediaPipe-PoseLandmarker-Heavy
+  name: MediaPipePose
+  gives: 33 points of the body, with heels, tips of the feet, and a guess of the depth
   revision: 8a9deee6a176119dbaf22006b4a1db71fd889d82
   tasks: [video.body_pose]
   backends: [mediapipe]
@@ -623,6 +714,8 @@ entries:
     verified: {date: 2026-12-29, how: hf-card}
     gated: false
 - id: Tau-J/RTMPose
+  name: RTMW
+  gives: 133 points of body, feet, face, and hands; about ten times slower than MoveNet
   revision: cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd
   tasks: [video.body_pose]
   backends: [rtmw]
@@ -647,6 +740,8 @@ entries:
     verified: {date: 2026-12-27, how: manual}
     gated: false
 - id: opencv/face_recognition_sface
+  name: SFace
+  gives: a vector of each face, to compare faces
   revision: 3d7082438a6e4551e840c9b2bb60b71e8da4b524
   tasks: [video.face_embeddings]
   backends: [sface]
@@ -662,6 +757,8 @@ entries:
     gated: false
   unclear: its card points to the authors' repository, whose training data has non-commercial terms
 - id: opencv/face_detection_yunet
+  name: YuNet
+  gives: face boxes, scores, and five points; more small and distant faces
   revision: 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
   tasks: [video.face_boxes]
   backends: [yunet]
@@ -674,6 +771,8 @@ entries:
     gated: false
   unclear: its card points for the training to https://github.com/ShiqiYu/libfacedetection.train, which trains on WIDER FACE, a data set with non-commercial terms (CC BY-NC-ND 4.0 by the notice of py-feat/retinaface_r34)
 - id: py-feat/face_multitask_v2
+  name: PyFeat
+  gives: emotions, valence, arousal, action units, head pose, and gaze
   revision: d710b6f48edfed379ba422953ee2f123e250e698
   tasks: [video.facial_affect]
   backends: [pyfeat]
@@ -681,13 +780,15 @@ entries:
   default_for: [video.facial_affect]
   why_default:
     video.facial_affect:
-      why: Its license allows noncommercial research only, though it needs no sign-up; no other model here does this task.
+      why: Its license allows noncommercial research only, though it needs no sign-up; no other model here gives action units, head pose, and gaze.
   license:
     expression: LicenseRef-py-feat-research-only
     source: py-feat/face_multitask_v2 LICENSE at d710b6f48edfed379ba422953ee2f123e250e698 (noncommercial research; README license other, license_name research-only)
     verified: {date: 2026-12-26, how: manual}
     gated: false
 - id: https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx
+  name: EmotiEffLib
+  gives: eight emotions, valence, and arousal
   revision: c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812
   tasks: [video.facial_affect]
   backends: [emotieff]
@@ -711,6 +812,8 @@ entries:
     verified: {date: 2026-12-26, how: manual}
     gated: false
 - id: AlexXu811/whisper-child-adult
+  name: WhisperChildAdult
+  gives: when a child and when an adult speaks, in a talk of the two
   revision: a23d286fdd710365597eec8e0f2d5e3c8e43966a
   tasks: [audio.speaker_roles]
   backends: [whisper-child-adult]
@@ -726,6 +829,8 @@ entries:
     verified: {date: 2026-12-29, how: hf-card}
     gated: false
 - id: coml/VTC-2
+  name: VTC2
+  gives: when the child, other children, men, and women speak, in long recordings at home
   revision: 91167f6103c1f211bb9861f32d57e92ed01618b9
   tasks: [audio.speaker_roles]
   backends: [vtc]
@@ -738,6 +843,8 @@ entries:
     gated: false
   unclear: it states no license of its own, and is built on BabyHuBERT, whose license, https://osf.io/b79v4, binds what is built on it. That license forbids commercial use and surveillance. It says that the model was not designed or validated for clinical use, such as diagnosis, and asks you to write to its ethics body about such use, and about screening or profiling children
 - id: https://raw.githubusercontent.com/Junhua-Liao/LR-ASD/1b6dcd2d8fc2895683de6508ec6294ec47d388ca/weight/pretrain_AVA.model
+  name: LRASD
+  gives: a score of each face for being the one who speaks
   revision: 85e6c77fc981595234790d1e128ebb60352d37726b2445e0ef8891e2512fe9e3
   tasks: [video.active_speaker]
   backends: [lr-asd]
@@ -752,6 +859,8 @@ entries:
     verified: {date: 2026-12-30, how: manual}
     gated: false
 - id: https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad.onnx
+  name: SileroVAD
+  gives: the probability of speech in each 32 ms
   revision: f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31
   tasks: [audio.speech_probability]
   backends: [silero]

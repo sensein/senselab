@@ -122,6 +122,18 @@ def test_why_a_model_is_the_default_is_said_for_a_task_it_is_the_default_of() ->
 
 
 @pytest.mark.logic
+def test_a_short_name_is_a_python_name_that_one_model_of_a_task_has() -> None:
+    """Two models of different tasks may share one; a word of Python, a space, and an older format are refused."""
+    text = _text(_entry("org/a", extra="name: Small"), _entry("org/b", extra="name: Large")).replace("@2.0", "@2.8")
+    assert [e.name for e in Catalogue.load(text).entries] == ["Small", "Large"]
+    for bad in ("Small", "class", "A B", "_a", "1a", "''"):
+        with pytest.raises(ValidationError):
+            Catalogue.load(text.replace("Large", bad))
+    with pytest.raises(ValidationError, match="catalogue@2.8"):
+        Catalogue.load(text.replace("@2.8", "@2.7"))
+
+
+@pytest.mark.logic
 def test_catalogue_lookup_defaults_and_sources(tmp_path: Path) -> None:
     """`entry`, `default` and `sources` over a toy catalogue read from text and from a path."""
     text = _text(
@@ -224,7 +236,7 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 @pytest.mark.logic
 def test_catalogue1_refused_as_retired() -> None:
     """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.7"):
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.8"):
         Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
 
 
@@ -300,8 +312,8 @@ def test_an_input_is_a_catalogue_2_2_field() -> None:
 
 @pytest.mark.logic
 def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
-    """A catalogue is written as `catalogue@2.7`; a `catalogue@2.0` document carrying evidence is refused."""
-    assert Catalogue(entries=()).format == "catalogue@2.7"
+    """A catalogue is written as `catalogue@2.8`; a `catalogue@2.0` document carrying evidence is refused."""
+    assert Catalogue(entries=()).format == "catalogue@2.8"
     assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
     with pytest.raises(ValueError, match="catalogue@2.1"):
         Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")

@@ -27,6 +27,7 @@ from senselab._api.call import callable_names
 from senselab._api.describe import input_texts, limits_of, task_text
 from senselab._api.information import ABOUT
 from senselab._api.modules import DECLARATION_MODULES
+from senselab._api.packaged import CATALOGUE
 
 OUTPUT = Path(__file__).resolve().parents[1] / "packages" / "senselab" / "src" / "senselab" / "_api" / "generated.py"
 DOC_WIDTH = 100
@@ -198,6 +199,10 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: list[str]) -> tuple[li
     model = "model: ModelRef | str | None = None"
     summary = f"{spec.name} v{spec.version} ({spec.kind}): {', '.join(ports)} -> {', '.join(spec.outputs)}."
     names = list(fields)
+    names_of_models = [e.name for e in CATALOGUE.entries if e.name and spec.name in e.tasks]
+    if names_of_models:
+        imports.add("senselab._api.model_names", "Models")
+        imports.add("senselab._api.model_names", "with_models")
     named = f"The configured, immutable task {summary}"
     pointer = f"`help(senselab.{function})` says what it takes and gives and where it fails."
     of_class = [*said[: said.index("")], "", named, pointer] if said else [named]
@@ -209,6 +214,7 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: list[str]) -> tuple[li
         "",
         f'    name = "{spec.name}"',
         "",
+        *_models(spec.name, names_of_models),
         *_signature("def __init__", ["self", model], [*params, backend], "None", "    "),
         '        """Configure the task; params are validated now."""',
         "        super().__init__(",
@@ -250,6 +256,7 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: list[str]) -> tuple[li
         '        """',
         "        return self._map(dataset, bind)",
         *([""] if namespace else ["", ""]),
+        *([f"@with_models({cls}.models)"] if names_of_models else []),
         *(["@staticmethod"] if namespace else []),
         f'@checked("{spec.name}")',
         *_signature(f"def {func}", data, [model, *params, backend], "Result"),
@@ -263,8 +270,18 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: list[str]) -> tuple[li
     return lines, qualified, ".".join([*namespace, func])
 
 
+def _models(task: str, names: list[str]) -> list[str]:
+    """Return the lines of a task class that declare its models by short name; none for a task without models."""
+    if not names:
+        return []
+    members = [f"        {name}: str" for name in names]
+    return ["    class _Models(Models):", *members, "", f'    models = _Models("{task}")', ""]
+
+
 def _alias(qualified: str) -> str:
-    """The module-level name a task function calls its class by: no port shadows it, since none starts with `_`."""
+    """The module-level name of a class or function: a task function calls its class by it, and no port shadows it,
+    since none starts with `_`; a namespace package imports its functions by it, so that a type checker has their types.
+    """
     return "_" + qualified.replace(".", "_")
 
 
@@ -315,7 +332,8 @@ def render(registry: Registry = REGISTRY) -> str:
     all_ = f"__all__ = [\n{names}]" if exported else "__all__: list[str] = []"
     parts = [head, *(["\n".join(modules)] if modules else []), *(["\n".join(imports.lines())] if exported else [])]
     classes = sorted(c for c in exported if c.split(".")[-1][:1].isupper())
-    aliases = "".join(f"\n{_alias(c)} = {c}" for c in classes)
+    functions = sorted(f for f in exported if "." in f and f not in classes)
+    aliases = "".join(f"\n{_alias(c)} = {c}" for c in [*classes, *functions])
     tail = f"\n\n{aliases}" if aliases else ""
     return "\n\n".join(parts) + "\n\n" + all_ + "".join(f"\n\n\n{b}" for b in bodies) + tail + "\n"
 
@@ -324,15 +342,19 @@ def render_namespace(registry: Registry, root: str) -> str:
     """Return the source of the package `senselab.<root>`: its tasks re-exported for type checkers, `__all__` and
     `__dir__` listing them, and `__getattr__` reading them from the generated module."""
     members: set[str] = set()
+    functions: set[str] = set()
     for spec in registry.tasks():
         parts = spec.name.split(".")
         if parts[0] != root or len(parts) < 2:
             continue
         qualified, function = callable_names(spec)
+        functions |= {function} if len(parts) == 2 else set()
         members |= {parts[1]} if len(parts) > 2 else {qualified.rsplit(".", 1)[-1], function.rsplit(".", 1)[-1]}
     names = sorted(members)
     exported = "".join(f'    "{n}",\n' for n in names)
-    aliases = "".join(f"    {n} = _namespace.{n}\n" for n in names)
+    imported = {f.rsplit(".", 1)[-1]: _alias(f) for f in sorted(functions)}
+    imports = "".join(f"    from senselab._api.generated import {a} as {n}\n" for n, a in imported.items())
+    aliases = "".join(f"    {n} = _namespace.{n}\n" for n in names if n not in imported)
     return (
         f'"""The `{root}.*` tasks, generated from the declarations; do not edit.\n\n'
         'Regenerate with `uv run python scripts/generate_task_api.py`.\n"""\n\n'
@@ -341,7 +363,8 @@ def render_namespace(registry: Registry, root: str) -> str:
         "from senselab._api.namespaces import generated_attribute\n\n"
         f"__all__ = [\n{exported}]\n\n"
         "if TYPE_CHECKING:\n"
-        f"    from senselab._api.generated import {root} as _namespace\n\n"
+        f"    from senselab._api.generated import {root} as _namespace\n"
+        f"{imports}\n"
         f"{aliases}\n\n"
         "def __getattr__(name: str) -> Any:\n"
         f'    """Return the generated task class or function `name` of `{root}`."""\n'
