@@ -89,7 +89,7 @@
         "senselab.audio.tasks.vocal_affect.network": "4b05639c2f07f08712c40b249e7da7c92996b5c4acc676de9104ef9aa8df1c90",
         "senselab.audio.tasks.vocal_affect.transformers": "43ad919eb001bfdd55d57be7d761c410954ec662727b3fa9cc97788583404383",
         "senselab.audio.tasks.vocal_affect.transformers_backend": "8cd6e4eeb011f9e0ffa004850f88c80fc603eccf39170a7b271b84a01a2aee2d",
-        "senselab.audio.tasks.voice_conversion.knn_vc": "4742411481c72875d9a9bbb015dcda3b5ac1fee5afe80fcec06c91a8055865c9",
+        "senselab.audio.tasks.voice_conversion.knn_vc": "c390cc5fe1117d2ab76c6d56d3e1171a198b5f378115213525f6b7a4d8373622",
         "senselab.audio.tasks.voice_conversion.knn_vc_backend": "59543131d9d1dc198bb4b37bc3616dffd62dcaffe28c144d4a8b04cf54a19919",
         "senselab.audio.tasks.voice_conversion.networks": "14ffb75780f0fdd193166f80417c3e77c9b7f9292d957ed1d0cfd9de565a709b",
         "senselab.audio.tasks.voice_conversion.settings": "edbc35f83c73eb199f1978579cd36ae5ea28a21408d4c789ca789a2a01cec923",

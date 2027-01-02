@@ -18,7 +18,7 @@ from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_worker.fake import FakeFaults, injected
 from senselab_worker.faults import ContentFault
-from senselab_worker.precision import EXACT, check_module, computing
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.voice_conversion import networks
@@ -158,7 +158,7 @@ class KnnVc:
         """Return `source` in the voice of `references`, as many float32 samples as `source` has."""
         import torch  # noqa: PLC0415 - loads when the model is built
 
-        with computing(EXACT), torch.inference_mode():
+        with torch.inference_mode():
             pool = torch.cat(
                 [
                     self._features(samples, first, last)[start - first : stop - first]
