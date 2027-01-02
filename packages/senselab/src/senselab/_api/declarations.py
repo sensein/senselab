@@ -346,8 +346,8 @@ class Enhance:
 class Separate:
     """Give each voice of overlapping speech its own channel: one `Audio`, two channels, on the input's clock.
 
-    The channel order means nothing, and it can change within a long recording. The model was trained on two
-    voices, so a recording with one voice or with three still gives two channels.
+    The order of the voices has no meaning, and they can swap between the channels in a long recording. The model
+    was trained on two voices, so a recording with one voice or with three still gives two channels.
     """
 
     inputs = {"audio": Audio}

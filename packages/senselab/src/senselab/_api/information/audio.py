@@ -219,7 +219,7 @@ ABOUT: dict[str, About] = {
                 measures="Who speaks when: one interval per speaker turn, labeled by an anonymous speaker label. "
                 "Labels are consistent within a recording, not across recordings.",
                 units="Turns as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording; labels "
-                "such as `SPEAKER_00`.",
+                "such as `speaker_0`.",
                 resolution="The model's frame grid, recorded on the output.",
             )
         },
@@ -229,18 +229,21 @@ ABOUT: dict[str, About] = {
             "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Short turns, back-channels (mm-hm) and overlapping speech are often missed or merged.",
             "Similar voices can be merged into one speaker; one voice can be split in noisy or long recordings.",
-            "Giving the number of speakers, when you know it, usually helps.",
+            "The default is chosen because most people can use it, not as the most accurate. It tells at most four "
+            "speakers apart. With more, some are given the label of another, and a result with four speakers carries "
+            "the count `at_speaker_limit`. It does not run on an Apple GPU, and uses the CPU there.",
+            "Sortformer takes no number of speakers. With pyannote, giving the number, when you know it, usually "
+            "helps: `num_speakers`, `min_speakers`, and `max_speakers`.",
             "pyannote gives one speaker per instant by default, so overlapping speech has one of its speakers; "
-            '`backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
+            '`backend_params={"pyannote": {"exclusive": False}}` keeps overlaps. Sortformer gives overlapping turns '
+            "without a setting.",
             "pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar speaker. The "
             "result's record, under `senselab:validation`, has two counts over all windows of 10 seconds: "
             "`window_voices`, and those too short to help find the speakers (`window_voices_not_grouped`). They count "
             "voices per window, not people: one person is counted again in each window, and windows overlap.",
-            "Sortformer tells at most four speakers apart. With more, some of them are given the label of another, "
-            "and the record may have `at_speaker_limit`.",
-            "The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and remembers the "
-            "voices between them, so it takes longer recordings than version 1, which reads a recording whole and "
-            "runs out of memory on long ones.",
+            "The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and remembers "
+            "the voices between them, so it takes longer recordings than version 1, which reads a "
+            "recording whole and runs out of memory on long ones.",
             "On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of sound, "
             "after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns it gave on a GPU.",
             "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "
@@ -248,11 +251,15 @@ ABOUT: dict[str, About] = {
             "languages other than English was not measured.",
         ),
         backends={
-            "pyannote": "pyannote community-1, the default: any number of speakers; the model is gated on the Hub.",
-            "sortformer": "NVIDIA Sortformer: up to four speakers, overlapping turns, no speaker-count hints. "
+            "pyannote": "pyannote community-1 (`pyannote/speaker-diarization-community-1`): any number of speakers, "
+            "and a known number of speakers with `num_speakers`; runs on a CPU, an NVIDIA GPU, or an Apple GPU. "
+            "Name it for more than four speakers or when you know how many there are. The model is gated on the Hub.",
+            "sortformer": "NVIDIA Sortformer, the default: at most four speakers, overlapping turns, no speaker-count "
+            "hints, on a CPU or an NVIDIA GPU. "
             "`nvidia/diar_streaming_sortformer_4spk-v2` needs no sign-up and allows commercial use (CC-BY-4.0); "
             "`nvidia/diar_sortformer_4spk-v1` does not.",
         },
+        example=CODE_EXAMPLES["audio.diarize"],
     ),
     "audio.speaker_roles": About(
         questions=("who-is-speaking-and-when",),
@@ -525,13 +532,14 @@ ABOUT: dict[str, About] = {
             "Enhancement changes the voice signal itself; do not measure voice quality (jitter, shimmer, HNR) on "
             "enhanced audio.",
             "It can remove quiet speech or a second talker along with the noise.",
-            "`clearvoice` decodes a whole item through ClearVoice's own segmented decoder; senselab sets no segment "
-            "length and does not realign its pieces.",
+            "`clearvoice` is not evaluated in senselab.",
+            "`clearvoice` takes up to two minutes in one pass, and a longer recording in windows of one second. A "
+            "recording of only zeros fails.",
         ),
         backends={
             "sepformer": "SepFormer trained on WHAM! noisy speech at 16 kHz, in the SpeechBrain environment.",
-            "clearvoice": "FRCRN_SE_16K at 16 kHz, in the ClearVoice environment; keeps breaths and coughs better "
-            "than SepFormer, as measured in 1.x.",
+            "clearvoice": "FRCRN_SE_16K at 16 kHz, in the ClearVoice environment; chosen with "
+            '`model="alibabasglab/FRCRN_SE_16K@3766e6a64b0d8cb58f08d913d617bf129f11ed53"`.',
         },
     ),
     "audio.separate": About(
@@ -542,19 +550,23 @@ ABOUT: dict[str, About] = {
         outputs={
             "separated": Output(
                 measures="The two voices the model separated, as two channels of one recording. The channel order "
-                "means nothing, and it can change within a long recording.",
+                "means nothing, and the voices can swap between the channels in a long recording.",
                 units="Audio samples, at the input's sampling rate.",
                 resolution="Sample by sample, the same length and timeline as the input.",
             )
         },
-        use="Listening to, or measuring, one voice at a time in overlapping speech. It does not name the speakers.",
+        use="Listening to one voice at a time in overlapping speech. It does not name the speakers. "
+        '`signal.channels` with `op="select"` takes one channel.',
         limits=(
+            "Not evaluated in senselab.",
             "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "The order of the voices has no meaning. A recording over two seconds is decoded in two-second windows, "
+            "one and a half seconds apart, and no step matches the voices of one window to those of the next, so they "
+            "can swap between the channels in a long recording.",
             "The model was trained on two voices, so a recording with one voice or with three still gives two "
-            "channels, and the two channels are not a speech channel and an everything-else channel.",
-            "The two channels come back matched to a normalised input, not at the input's level.",
-            "`clearvoice` decodes a whole item through ClearVoice's own segmented decoder; senselab sets no segment "
-            "length and does not realign its pieces.",
+            "channels.",
+            "Each channel is scaled to the RMS level of the input, so the levels do not say how loud each voice was. "
+            "A recording of only zeros fails.",
         ),
         backends={
             "clearvoice": "MossFormer2_SS_16K at 16 kHz, in the ClearVoice environment; two voices per recording.",
@@ -585,7 +597,8 @@ ABOUT: dict[str, About] = {
     "audio.unwritten_speech": About(
         questions=("private-information", "what-was-said"),
         inputs={
-            "turns": "Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps: "
+            "turns": "Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps: Sortformer "
+            "gives them without a setting, and pyannote with "
             '`backend_params={"pyannote": {"exclusive": False}}`.',
             "transcript": "The transcript of the recording, with the times of its words.",
         },
@@ -629,8 +642,9 @@ ABOUT: dict[str, About] = {
         outputs={
             "features": Output(
                 measures="Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, "
-                "harmonics-to-noise ratio, formants, spectral shape; with openSMILE, the 88 eGeMAPS measures, "
-                "including voiced and unvoiced segment rates and lengths.",
+                "harmonics-to-noise ratio, formants, spectral shape, cepstral peak prominence (CPP), and speech "
+                "rate; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced segment rates and "
+                "lengths.",
                 units="Per column; the feature table below lists each.",
                 resolution="One row for the recording.",
                 columns={
@@ -648,9 +662,20 @@ ABOUT: dict[str, About] = {
                 "by default. Unvoiced frames are missing (NaN). Frame times are integer nanoseconds.",
                 columns={"praat": "senselab.audio.tasks.voice_features.praat:TRACKS"},
             ),
+            "nuclei": Output(
+                measures="The times of the syllable nuclei the speech-rate features count, with their intensity in dB.",
+                units="`time_ns` in integer nanoseconds; `value` in dB.",
+                resolution="One event per nucleus counted, on the audio's clock.",
+            ),
+            "period_marks": Output(
+                measures="The opening pulse of each glottal period, with its duration in s.",
+                units="`time_ns` in integer nanoseconds; `value` in s.",
+                resolution="One event per period inside the f0 range, on the audio's clock.",
+            ),
         },
         use="Describing voice and its change over time in speech and voice research: pitch level and variability, "
-        "voice quality (jitter, shimmer, HNR, spectral tilt for breathiness) and vowel formants.",
+        "voice quality (jitter, shimmer, HNR, spectral tilt for breathiness) and vowel formants, cepstral peak "
+        "prominence, and an estimated speech rate.",
         limits=(
             "Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough or "
             "breathy disordered voice, they are less reliable and should be read with the recording.",
@@ -664,6 +689,13 @@ ABOUT: dict[str, About] = {
             "HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of them when "
             "the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is their share.",
             "`opensmile` leaves out frames by rules of its own and does not say how many.",
+            "A higher `mean_cpp` means a stronger cepstral peak over the trend line in each frame, read as a more "
+            "periodic voice. CPP depends on the `cpp_*` settings, so values from two settings must not be compared.",
+            "Noise raises the speech rate: one read passage gave 3.8 syllables a second, and 4.8 with noise added.",
+            "The speech-rate features are an estimate from the sound alone, with no transcript: `nuclei` are intensity "
+            "peaks Praat counts as syllables. `mean_pause_dur` is missing for a recording without a pause; 1.x "
+            "gave 0. For a rate from words, use `audio.speech_to_text` for the word times and count the words over "
+            "the time they span.",
             "Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.",
             "`praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first with "
             "`signal.channels` and `signal.resample`.",

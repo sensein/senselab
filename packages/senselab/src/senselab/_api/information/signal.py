@@ -930,7 +930,11 @@ ABOUT: dict[str, About] = {
             ),
         },
         use="Making phone or wearable sensor logs usable by the other `signal` tasks.",
-        limits=("Interpolation across a gap carries no information; read `gaps`.",),
+        limits=(
+            "Interpolation across a gap carries no information; read `gaps`.",
+            "With `group`, interpolation stays inside a run of one value of that channel; grid points between runs "
+            "take the earlier run's edge value and are in `gaps`, whatever their length.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.detect_peaks": About(

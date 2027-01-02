@@ -5,7 +5,7 @@ windows without a result, each labeled with the cause (`content:too-long`), on t
 (`transient`), `multimodal.demux` of it mixed to mono (`signal.channels`) and resampled to the model's rate
 (`signal.resample`), `signal.windows` of its frames, `signal.crop` of it by those windows, `video.localize_events` over
 each clip beside the recording's audio, then `signal.merge_windows` of the clips' segments and, apart, of their points.
-The run's execution profile places `signal.windows` and `signal.crop` on the `pyav` stack, which cuts a video. The run
+`signal.windows` and `signal.crop` run on their `pyav` backends, which read a video. The run
 config's `pipelines.localize_events` mapping gives `instruction` and `labels` (required) and may give `point_labels`,
 `fps`, `length_s`, `hop_s`, `gap_s`, `min_duration_s` and `score`; the windows and the gap default to
 `video/data/localize_events.yaml`'s. With `score: agreement` the segments have a value column `score`, and the points a

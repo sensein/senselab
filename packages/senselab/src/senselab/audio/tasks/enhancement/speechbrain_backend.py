@@ -72,7 +72,7 @@ class SepformerParams(BackendParams):
 @backend(
     task="audio.enhance",
     name="sepformer",
-    version="3",
+    version="2",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     stack="speechbrain",

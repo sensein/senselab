@@ -24,6 +24,7 @@ __all__ = [
     "Redact",
     "Reverberate",
     "SceneQuality",
+    "Separate",
     "SpeakerEnrollment",
     "SpeakerRoles",
     "SpeakerSimilarity",
@@ -48,6 +49,7 @@ __all__ = [
     "redact",
     "reverberate",
     "scene_quality",
+    "separate",
     "speaker_enrollment",
     "speaker_roles",
     "speaker_similarity",
@@ -77,6 +79,7 @@ if TYPE_CHECKING:
     Redact = _namespace.Redact
     Reverberate = _namespace.Reverberate
     SceneQuality = _namespace.SceneQuality
+    Separate = _namespace.Separate
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerRoles = _namespace.SpeakerRoles
     SpeakerSimilarity = _namespace.SpeakerSimilarity
@@ -101,6 +104,7 @@ if TYPE_CHECKING:
     redact = _namespace.redact
     reverberate = _namespace.reverberate
     scene_quality = _namespace.scene_quality
+    separate = _namespace.separate
     speaker_enrollment = _namespace.speaker_enrollment
     speaker_roles = _namespace.speaker_roles
     speaker_similarity = _namespace.speaker_similarity

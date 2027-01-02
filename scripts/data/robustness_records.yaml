@@ -140,6 +140,9 @@ notes:
   video.localize_events: >-
     It is asked for a red square, as in its example. No video made by senselab shows one, so that it finds nothing there
     is no sign that it can find an event.
+  video.active_speaker: >-
+    It is given the video, its own soundtrack demuxed, and the tracked faces of the video. The made videos show no
+    face, so every row is missing a score there, which says nothing about speaking.
   video.standardize--nvenc: It makes the smaller copy that is thrown away after use, the one profile it takes.
 
 # The recordings beside the generated ones (packages/senselab/src/senselab/evaluation/data/robustness.yaml): a file of a
@@ -264,7 +267,11 @@ ports:
   metrics.resample_error.hypothesis: filtered
   metrics.eer.trials: made
   video.localize_events.audio: sound
+  video.active_speaker.audio: sound
+  video.active_speaker.faces: followed
   video.body_pose.boxes: made
+  video.kinematics.poses: made
+  video.kinematics.spans: made
   video.face_boxes.tiles: tiles
   video.face_landmarks.tiles: tiles
   video.facial_affect.tiles: tiles

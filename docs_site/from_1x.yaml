@@ -159,7 +159,7 @@ rows:
   1x: ClearVoice enhancement and residual
   tasks: [audio.enhance]
   status: partial
-  note: Only FRCRN_SE_16K of the three ClearVoice enhancers; `residual` is the input minus `enhanced` sample by sample, not the lag-aligned and gain-fitted residual of 1.x triage.
+  note: Of the three ClearVoice enhancers, FRCRN_SE_16K only. `residual` is the input minus `enhanced` sample by sample, with no lag alignment or gain fit.
 - area: Enhancement and separation
   1x: DriftSE
   tasks: []
@@ -168,7 +168,7 @@ rows:
   1x: separate_audios (ClearVoice)
   tasks: [audio.separate]
   status: partial
-  note: MossFormer2_SS_16K gives two channels of one `Audio`, in the model's order, not a list of two `Audio` values; the channels are matched to a normalised input, not to the input's level.
+  note: MossFormer2_SS_16K gives two channels of one `Audio`, in the model's order, not a list of two `Audio` values; each channel is scaled to the input's level.
 - area: Enhancement and separation
   1x: UNASDiff separation
   tasks: []
@@ -226,8 +226,9 @@ rows:
   note: The praat backend; the pitch range comes from the FCPE tracker.
 - area: Voice features
   1x: speech rate, cepstral peak prominence (CPP) and period marks
-  tasks: []
-  status: planned
+  tasks: [audio.voice_features]
+  status: renamed or merged
+  note: The praat backend; speech rate and CPP are summary features, nuclei and period marks are Events.
 - area: Voice features
   1x: phonation tracks (HNR, f0, formants)
   tasks: [audio.voice_features]

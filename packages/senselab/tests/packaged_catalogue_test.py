@@ -45,6 +45,7 @@ POSE_MODELS = (
 )
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 FRCRN_MODEL = "alibabasglab/FRCRN_SE_16K"
+SEPARATE_MODEL = "alibabasglab/MossFormer2_SS_16K"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = (
     "nvidia/diar_sortformer_4spk-v1",
@@ -61,6 +62,10 @@ QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
 CLAIRIC_MODELS = ("Cloudflare/clairic", "Cloudflare/clairic-flash")
 CLEF_MODELS = ("Cloudflare/clef", "Cloudflare/clef-flash")
 ROLE_MODELS = ("AlexXu811/whisper-child-adult", "coml/VTC-2")
+ACTIVE_SPEAKER_MODEL = (
+    "https://raw.githubusercontent.com/Junhua-Liao/LR-ASD/1b6dcd2d8fc2895683de6508ec6294ec47d388ca/"
+    "weight/pretrain_AVA.model"
+)
 ALIGN_MODELS = (
     "Qwen/Qwen3-ForcedAligner-0.6B",
     "facebook/mms-1b-all",
@@ -70,6 +75,41 @@ ALIGN_MODELS = (
 
 def _packaged() -> Catalogue:
     return Catalogue.load(resources.files("senselab").joinpath("data", "catalogue.yaml").read_text("utf-8"))
+
+
+SOURCES = (
+    "3loi",
+    "AlexXu811",
+    "Cloudflare",
+    "MIT",
+    "Qwen",
+    "Tau-J",
+    "akhaliq",
+    "alibabasglab",
+    "cardiffnlp",
+    "coml",
+    "dl.fbaipublicfiles.com",
+    "drivendata",
+    "facebook",
+    "google",
+    "j-hartmann",
+    "jh4574",
+    "litert-community",
+    "maai-kyoto",
+    "meta-models",
+    "metrika-labs",
+    "nvidia",
+    "nyralabs",
+    "openai",
+    "opencv",
+    "py-feat",
+    "pyannote",
+    "raw.githubusercontent.com",
+    "speechbrain",
+    "superb",
+    "www.kaggle.com",
+)
+"""The owners and hosts the packaged models come from, sorted."""
 
 
 @pytest.mark.contract
@@ -85,6 +125,7 @@ def test_packaged_catalogue_loads() -> None:
         + (
             ENHANCE_MODEL,
             FRCRN_MODEL,
+            SEPARATE_MODEL,
             SCENE_QUALITY_MODEL,
             LOCALIZE_MODEL,
             GLIMMER_MODEL,
@@ -102,8 +143,9 @@ def test_packaged_catalogue_loads() -> None:
         + CLEF_MODELS
         + ALIGN_MODELS
         + ROLE_MODELS
+        + (ACTIVE_SPEAKER_MODEL,)
     )
-    for task in ("audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"):
+    for task in ("audio.speech_to_text", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
     assert catalogue.entry("openai/whisper-large-v3-turbo").license.commercial_use == "yes"
     assert catalogue.entry("nyralabs/CrisperWhisper2.0_turbo").license.commercial_use == "no"
@@ -127,7 +169,8 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.default("audio.enhance").id == ENHANCE_MODEL
     assert catalogue.entry(FRCRN_MODEL).tasks == ("audio.enhance",)
     assert catalogue.entry(FRCRN_MODEL).backends == ("clearvoice",)
-    assert catalogue.entry(FRCRN_MODEL).unclear == "not read"
+    assert catalogue.entry(FRCRN_MODEL).license.expression == "Apache-2.0"
+    assert catalogue.default("audio.separate").id == SEPARATE_MODEL
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.commercial_use == "unknown"
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.gated
     assert catalogue.default("audio.scene_quality").id == SCENE_QUALITY_MODEL
@@ -139,43 +182,14 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.default("video.face_boxes").id == "metrika-labs/FaceDetector-medium"
     assert catalogue.default("video.face_embeddings").id == "opencv/face_recognition_sface"
     assert catalogue.default("video.track_people").id == PEOPLE_MODEL and catalogue.entry(PEOPLE_MODEL).license.gated
-    assert catalogue.default("audio.diarize").id == "pyannote/speaker-diarization-community-1"
+    assert catalogue.default("audio.diarize").id == "nvidia/diar_streaming_sortformer_4spk-v2"
     assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
     assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)
     assert catalogue.default("audio.speaker_roles").id == ROLE_MODELS[0]
     assert [catalogue.entry(m).license.commercial_use for m in ROLE_MODELS] == ["yes", "no"]
-    assert catalogue.sources() == (
-        "3loi",
-        "AlexXu811",
-        "Cloudflare",
-        "MIT",
-        "Qwen",
-        "Tau-J",
-        "akhaliq",
-        "alibabasglab",
-        "cardiffnlp",
-        "coml",
-        "dl.fbaipublicfiles.com",
-        "drivendata",
-        "facebook",
-        "google",
-        "j-hartmann",
-        "jh4574",
-        "litert-community",
-        "maai-kyoto",
-        "meta-models",
-        "metrika-labs",
-        "nvidia",
-        "nyralabs",
-        "openai",
-        "opencv",
-        "py-feat",
-        "pyannote",
-        "raw.githubusercontent.com",
-        "speechbrain",
-        "superb",
-        "www.kaggle.com",
-    )
+    assert catalogue.default("video.active_speaker").id == ACTIVE_SPEAKER_MODEL
+    assert catalogue.entry(ACTIVE_SPEAKER_MODEL).license.expression == "MIT"
+    assert catalogue.sources() == SOURCES
 
 
 @pytest.mark.contract

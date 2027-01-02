@@ -1,15 +1,12 @@
 """Shared worker logic of the `clearvoice` backends of `audio.enhance` and `audio.separate`.
 
-The model is loaded from the snapshot of the pinned commit in `init["model"]`, given to ClearVoice as a local
-folder: its upstream configs name the checkpoint as `checkpoints/<MODEL>`, so a link of that name to the snapshot
-is made in a scratch directory and the process runs from it. ClearVoice's own downloader is replaced with one that
-raises, so no weight is ever fetched by name at run time.
+The model is loaded from the snapshot of the pinned commit in `init["model"]`: ClearVoice's configs name a
+checkpoint as `checkpoints/<MODEL>`, so a link of that name to the snapshot is made in a scratch directory, and the
+model is built from there. ClearVoice's downloader is replaced with one that raises.
 
-`load_for` and `handle_for` take the upstream task and model name of one backend; the thin worker modules of the
-two tasks call them. Imports are stdlib, numpy and `senselab_worker`; `torch`, `huggingface_hub` and `clearvoice`
-load when a real model is built. Both models RMS-normalise their input inside ClearVoice (1.x `utils/clearvoice.py`):
-the single-output enhancement applies the inverse scalar to its output, the multi-source separation does not, and
-that asymmetry is kept.
+`load_for` and `handle_for` take the upstream task and model name of one backend; the worker modules of the two
+tasks call them. Imports are stdlib, numpy and `senselab_worker`; `torch`, `huggingface_hub` and `clearvoice` load
+when a real model is built.
 """
 
 import os
@@ -21,33 +18,39 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
-from senselab_worker.precision import check_precision
+from senselab_worker.faults import ContentFault
+from senselab_worker.precision import check_module
 
 from senselab.audio.tasks.enhancement.common import audio_like, residual_of
 from senselab.item_faults import NOT_REQUESTED, init_model, mono_samples
 
 EXPECTED_RATE = 16_000
 CLEARVOICE_VERSION = "0.1.2"
-"""The `clearvoice` distribution the patches below are written against (1.x `utils/clearvoice.py`)."""
+"""The `clearvoice` distribution this module runs."""
+STRIDE_SHARE = 0.75
+"""The step between ClearVoice's decoding windows, as a share of the window (`clearvoice/utils/decode.py`)."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class StubModel:
-    """The fake stack's model: a deterministic, length-preserving stand-in for one decode.
+    """A deterministic, length-preserving stand-in for the model.
 
-    Enhancement halves the input; separation gives the input and its reversal as the two sources. The inverse RMS
-    scalar is 1.0, so the single-output rule applies it unchanged.
+    Enhancement halves the input; separation gives the input and its reversal as the two sources.
     """
 
     def __init__(self, *, separation: bool) -> None:
         """Whether this stub gives one enhanced source or two separated ones."""
         self.separation = separation
 
-    def decode(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, float]:
-        """Return `(sources, scalar)`: sources of shape `(sources, samples.size)`, and the inverse scalar."""
+    def decode(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return the sources, of shape `(sources, samples.size)`."""
         if self.separation:
-            return numpy.stack([samples, samples[::-1]]).astype(numpy.float32), 1.0
-        return (0.5 * samples)[None, :].astype(numpy.float32), 1.0
+            return numpy.stack([samples, samples[::-1]]).astype(numpy.float32)
+        return (0.5 * samples)[None, :].astype(numpy.float32)
+
+
+def _rms(samples: numpy.ndarray) -> float:
+    return float(numpy.sqrt(numpy.mean(numpy.square(samples, dtype=numpy.float64)))) if samples.size else 0.0
 
 
 class ClearVoiceModel:
@@ -76,27 +79,16 @@ class ClearVoiceModel:
         if installed != CLEARVOICE_VERSION:
             raise RuntimeError(f"clearvoice {installed} is installed, not {CLEARVOICE_VERSION} as patched here")
         snapshot = snapshot_download(str(model["id"]), revision=str(model["identity"]))
-        self._scratch = tempfile.TemporaryDirectory(prefix="senselab-clearvoice-")
-        root = Path(self._scratch.name)
-        (root / "checkpoints").mkdir(parents=True, exist_ok=True)
-        link = root / "checkpoints" / name
-        if not link.exists():
-            os.symlink(snapshot, link, target_is_directory=True)
-        os.chdir(root)
         import clearvoice.networks as cvnet  # noqa: PLC0415 - as above
         from clearvoice import ClearVoice  # noqa: PLC0415 - as above
         from clearvoice.dataloader.dataloader import audio_norm  # noqa: PLC0415 - as above
 
-        def _blocked_download(self: Any, name_: str) -> Any:  # noqa: ANN401 - the patched signature
-            raise RuntimeError(
-                f"clearvoice reached SpeechModel.download_model for {name_}, which means the staged "
-                f"checkpoint {snapshot} has no 'last_best_checkpoint'; refusing to download by name"
-            )
+        def _blocked_download(self: Any, name_: str) -> Any:  # noqa: ANN401 - the replaced signature
+            raise RuntimeError(f"the snapshot {snapshot} of {name_} has no 'last_best_checkpoint'")
 
-        cvnet.SpeechModel.download_model = _blocked_download
-
-        def _patched_init(self_: Any, a: Any) -> None:  # noqa: ANN401 - the patched signature
-            self_.use_cuda = 0 if device.startswith("cpu") else 1
+        def _init_on_device(self_: Any, a: Any) -> None:  # noqa: ANN401 - the replaced signature
+            a.use_cuda = 0 if device.startswith("cpu") else 1
+            self_.use_cuda = a.use_cuda
             self_.args = a
             self_.model = None
             self_.name = None
@@ -104,31 +96,49 @@ class ClearVoiceModel:
             self_.print = False
             self_.device = torch.device(device)
 
-        cvnet.SpeechModel.__init__ = _patched_init
-        self._net = ClearVoice(task=task, model_names=[name]).models[0]
-        check_precision([torch.get_default_dtype()], dtype, name)
+        cvnet.SpeechModel.download_model = _blocked_download
+        cvnet.SpeechModel.__init__ = _init_on_device
+        start = os.getcwd()
+        with tempfile.TemporaryDirectory(prefix="senselab-clearvoice-") as root:
+            (Path(root) / "checkpoints").mkdir()
+            os.symlink(snapshot, Path(root) / "checkpoints" / name, target_is_directory=True)
+            os.chdir(root)
+            try:
+                self._net = ClearVoice(task=task, model_names=[name]).models[0]
+            finally:
+                os.chdir(start)
+        check_module(self._net.model, dtype, name)
         self._audio_norm = audio_norm
-        self._device = device
+        self._separation = task == "speech_separation"
 
-    def decode(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, float]:
-        """Return `(sources, scalar)` of `samples`: the model's output, and the inverse RMS scalar.
+    def decode(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return the model's sources of `samples`, of shape `(sources, length)`, at the input's level.
 
-        The single-output branch applies the scalar, as upstream's `process` does; a list of sources does not.
+        The model reads a level-normalized copy. An enhanced source is scaled back by the inverse of that
+        normalization; each separated voice is scaled to the RMS level of `samples`. Zeros are appended to the
+        model's input, and cut from its output, where ClearVoice would otherwise return fewer samples or leave the
+        last of them zero.
         """
         import torch  # noqa: PLC0415 - loads when the model is built
 
         waveform, scalar = self._audio_norm(samples.astype(numpy.float32))
-        self._net.data = {
-            "audio": [numpy.reshape(waveform.astype(numpy.float32), [1, waveform.shape[0]])],
-            "audio_len": int(waveform.shape[0]),
-        }
+        args = self._net.args
+        window = int(args.sampling_rate * args.decode_window)
+        in_windows = samples.size > args.sampling_rate * args.one_time_decode_length
+        tail = 0 if self._separation and not in_windows else (window - int(window * STRIDE_SHARE)) // 2
+        padded = numpy.concatenate([waveform.astype(numpy.float32), numpy.zeros(tail, dtype=numpy.float32)])
+        self._net.data = {"audio": [padded[None, :]], "audio_len": int(samples.size)}
         with torch.no_grad():
             decoded = self._net.decode()
-        if isinstance(decoded, list):
-            sources = [numpy.asarray(source[0, :], dtype=numpy.float32) for source in decoded]
-        else:
-            sources = [numpy.asarray(decoded[0, :], dtype=numpy.float32) * numpy.float32(scalar)]
-        return numpy.stack(sources), float(scalar)
+        if not isinstance(decoded, list):
+            return numpy.asarray(decoded[:1, :], dtype=numpy.float32) * numpy.float32(scalar)
+        level = _rms(samples)
+        sources = []
+        for source in decoded:
+            voice = numpy.asarray(source[0, :], dtype=numpy.float32)
+            own = _rms(voice)
+            sources.append(voice * numpy.float32(level / own) if own > 0 else voice)
+        return numpy.stack(sources)
 
 
 @dataclass(frozen=True)
@@ -207,9 +217,11 @@ def _one(
 ) -> dict[str, Any]:
     """Return the outputs of one item, or raise its fault."""
     samples, _ = mono_samples(item, faults, EXPECTED_RATE, kind.who, None)
-    sources, _scalar = state.model.decode(samples)
+    sources = state.model.decode(samples)
     if sources.ndim != 2 or sources.shape[1] != samples.size:  # noqa: PLR2004 - (sources, samples)
         raise ValueError(f"the model returned shape {tuple(sources.shape)}, not (sources, {samples.size})")
+    if not numpy.isfinite(sources).all():
+        raise ContentFault(f"{kind.who} returned values that are not numbers; a recording of only zeros gives this")
     wire = item["inputs"]["audio"]
     if kind.task == "speech_separation":
         if sources.shape[0] != 2:  # noqa: PLR2004 - two voices

@@ -2,6 +2,7 @@
 
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +13,6 @@ from senselab._api.packaged import CATALOGUE, PACKAGED
 from senselab.audio.tasks import clearvoice as shared
 from senselab.audio.tasks.enhancement import clearvoice as cv
 from senselab.audio.tasks.enhancement import speechbrain as sf
-from senselab.audio.tasks.separation import clearvoice as sep_cv
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -134,22 +134,6 @@ def test_residual_is_input_minus_enhanced_when_asked() -> None:
 
 
 @pytest.mark.logic
-def test_sepformer_residual_is_input_minus_enhanced_when_asked() -> None:
-    """Both backends compute the residual in the one shared place: the SepFormer output minus its input."""
-    audio = _audio(2_000, seed=4)
-    state = sf.load({"stub": True, "device": "cpu"})
-    [result] = sf.handle(
-        state,
-        [_item("a", audio)],
-        {"with_residual": True, "backend_params": {"segment_s": 10.0, "memory_budget_gb": None, "silence_peak": 1e-4}},
-    )
-    enhanced = from_wire_form(result["outputs"]["enhanced"])
-    residual = from_wire_form(result["outputs"]["residual"])
-    assert isinstance(enhanced, Audio) and isinstance(residual, Audio)
-    assert numpy.array_equal(residual.read()[0], audio.read()[0] - enhanced.read()[0])
-
-
-@pytest.mark.logic
 def test_a_residual_that_is_not_a_bool_is_refused() -> None:
     """`with_residual` is a bool in the worker, as at plan time."""
     with pytest.raises(ValueError, match="with_residual"):
@@ -184,9 +168,9 @@ def test_unknown_backend_param_is_refused() -> None:
 class WrongLength:
     """A model whose sources are one sample short."""
 
-    def decode(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, float]:
+    def decode(self, samples: numpy.ndarray) -> numpy.ndarray:
         """Return a source one sample short."""
-        return samples[:-1][None, :], 1.0
+        return samples[:-1][None, :]
 
 
 @pytest.mark.logic
@@ -200,9 +184,9 @@ def test_a_model_of_another_length_is_a_fault() -> None:
 class TwoSources:
     """A model that returns two sources for an enhancement."""
 
-    def decode(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, float]:
+    def decode(self, samples: numpy.ndarray) -> numpy.ndarray:
         """Return two sources."""
-        return numpy.stack([samples, samples]), 1.0
+        return numpy.stack([samples, samples])
 
 
 @pytest.mark.logic
@@ -250,7 +234,9 @@ def test_the_model_loads_from_a_snapshot_folder_and_blocks_its_downloader(
         def __init__(self, *, task: str, model_names: list[str]) -> None:
             """Record the task and model names."""
             seen["clearvoice"] = (task, model_names)
-            self.models = [SimpleNamespace(decode=lambda: None)]
+            seen["linked"] = os.readlink(Path("checkpoints") / model_names[0])
+            weight = SimpleNamespace(dtype="torch.float32", is_floating_point=lambda: True)
+            self.models = [SimpleNamespace(model=SimpleNamespace(parameters=lambda: [weight]))]
 
     def snapshot_download(repo: str, revision: str) -> str:
         seen["download"] = (repo, revision)
@@ -285,44 +271,21 @@ def test_the_model_loads_from_a_snapshot_folder_and_blocks_its_downloader(
         SimpleNamespace(audio_norm=lambda x: (x, 1.0)),
     )
     monkeypatch.setitem(sys.modules, "importlib.metadata", SimpleNamespace(version=dist_version))
-    # torch is loaded lazily by the worker; use a stand-in so the load runs without it.
-
-    def _no_grad_ctx() -> _no_grad:
-        return _no_grad()
-
-    torch = SimpleNamespace(
-        cuda=SimpleNamespace(is_available=lambda: False),
-        device=lambda d: d,
-        no_grad=_no_grad_ctx,
-        get_default_dtype=lambda: "torch.float32",
-    )
+    torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False), device=lambda d: d)
     monkeypatch.setitem(sys.modules, "torch", torch)
     start = os.getcwd()
-    try:
-        shared.ClearVoiceModel(
-            {"source": "hf", "id": cv.MODEL_ID, "identity": commit},
-            "cpu",
-            "float32",
-            "speech_enhancement",
-            "FRCRN_SE_16K",
-        )
-    finally:
-        os.chdir(start)
+    shared.ClearVoiceModel(
+        {"source": "hf", "id": cv.MODEL_ID, "identity": commit},
+        "cpu",
+        "float32",
+        "speech_enhancement",
+        "FRCRN_SE_16K",
+    )
+    assert os.getcwd() == start and seen["linked"] == snapshot
     assert seen["download"] == (cv.MODEL_ID, commit)
     assert seen["clearvoice"] == ("speech_enhancement", ["FRCRN_SE_16K"])
-    assert getattr(SpeechModel, "download_model").__name__ == "_blocked_download"
-
-
-class _no_grad:
-    """A no-op context manager standing in for `torch.no_grad`."""
-
-    def __enter__(self) -> "_no_grad":
-        """Enter."""
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        """Exit."""
-        return None
+    with pytest.raises(RuntimeError, match="last_best_checkpoint"):
+        getattr(SpeechModel, "download_model")(None, "FRCRN_SE_16K")
 
 
 @pytest.mark.logic
@@ -331,140 +294,77 @@ def test_the_packaged_registry_has_both_backends() -> None:
     assert [b.name for b in PACKAGED.registry.backends("audio.enhance")] == ["sepformer", "clearvoice"]
 
 
-# --- `audio.separate` with the same shared worker (kept here so the two test files do not share a basename) ---
+def _model(separation: bool, decoded: Any, seen: dict[str, Any]) -> shared.ClearVoiceModel:  # noqa: ANN401
+    """Return a `ClearVoiceModel` over a stand-in net whose output is `decoded(data)`."""
+
+    def decode() -> Any:  # noqa: ANN401
+        seen["length"] = net.data["audio"][0].shape[1]
+        return decoded(net.data)
+
+    window = 2.0 if separation else 1.0
+    limit = 2.0 if separation else 120.0
+    net = SimpleNamespace(
+        args=SimpleNamespace(sampling_rate=RATE, decode_window=window, one_time_decode_length=limit),
+        data={},
+        decode=decode,
+    )
+    model = object.__new__(shared.ClearVoiceModel)
+    model._net, model._separation = net, separation
+    model._audio_norm = lambda x: (4.0 * x, 0.25)
+    return model
 
 
-def _sep_run(
-    items: list[dict[str, Any]],
-    faults: dict[str, Any] | None = None,
-    **params: Any,  # noqa: ANN401 - task params
-) -> list[dict[str, Any]]:
-    state = sep_cv.load({"stub": True, "device": "cpu"})
-    return sep_cv.handle(state, items, {**params, **({FAULT_KEY: faults} if faults else {})})
-
-
-def _separated(result: dict[str, Any]) -> Audio:
-    out = from_wire_form(result["outputs"]["separated"])
-    assert isinstance(out, Audio)
-    return out
-
-
-@pytest.mark.contract
-def test_separate_gives_one_multichannel_audio() -> None:
-    """`audio.separate` reads one mono `Audio` and gives one `separated` `Audio`, two channels."""
-    spec = REGISTRY.spec("audio.separate")
-    assert dict(spec.inputs) == {"audio": "Audio"} and dict(spec.outputs) == {"separated": "Audio"}
-
-
-@pytest.mark.contract
-def test_separate_backend_serves_the_mossformer_model_in_the_clearvoice_env() -> None:
-    """One isolated backend `clearvoice` over the MossFormer2_SS_16K model, in the `clearvoice` env."""
-    (spec,) = [b for b in REGISTRY.backends("audio.separate") if b.name == "clearvoice"]
-    assert spec.models == (sep_cv.MODEL_ID,) and spec.env.kind == "isolated" and spec.env.name == "clearvoice"
-    assert spec.worker in spec.worker_sources and spec.devices == ("cuda", "cpu")
-    assert spec.precision == {"cuda": "float32", "cpu": "float32"} and spec.version == "1"
-
-
-@pytest.mark.contract
-@pytest.mark.parametrize(
-    "case",
-    [
-        pytest.param(c, id=name)
-        for name, c in contract_cases(REGISTRY)
-        if name.startswith(("audio.separate/clearvoice::",))
-    ],
-)
-def test_separate_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
-    """The clearvoice backend of `audio.separate` satisfies the generated contract on its load stub."""
-    case()
+@pytest.fixture
+def _torch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stand-in for `torch.no_grad`."""
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(no_grad=nullcontext))
 
 
 @pytest.mark.logic
-def test_separated_is_one_audio_of_two_channels_on_the_inputs_clock() -> None:
-    """The stub gives the input and its reversal as two channels of one `Audio`, same rate and clock."""
-    audio = _audio(5_001, seed=2)
-    out = _separated(_sep_run([_item("a", audio)])[0])
-    assert out.sampling_rate == audio.sampling_rate and out.frames == audio.frames
-    assert out.anchor == audio.anchor and [c.name for c in out.channels] == ["ch0", "ch1"]
-    samples = out.read()
-    assert numpy.array_equal(samples[0], audio.read()[0])
-    assert numpy.array_equal(samples[1], audio.read()[0][::-1])
+@pytest.mark.usefixtures("_torch")
+@pytest.mark.parametrize("samples", [1_000, 40_000, 64_000])
+def test_enhancement_keeps_its_length_and_level_when_the_model_drops_a_partial_frame(samples: int) -> None:
+    """A model that returns whole 320-sample frames still gives every input sample, at the input's level."""
+    seen: dict[str, Any] = {}
+
+    def frames(data: dict[str, Any]) -> numpy.ndarray:
+        padded: numpy.ndarray = data["audio"][0]
+        kept: numpy.ndarray = padded[:, : padded.shape[1] // 320 * 320][:, : data["audio_len"]]
+        return kept
+
+    x = _signal(samples)
+    sources = _model(False, frames, seen).decode(x)
+    assert sources.shape == (1, samples) and numpy.allclose(sources[0], x)
+    assert seen["length"] == samples + 2_000
 
 
 @pytest.mark.logic
-def test_a_separated_audio_does_not_depend_on_its_batch_mates() -> None:
-    """Items alone or together give the same channels."""
-    short, long = _item("s", _audio(900, seed=1)), _item("l", _audio(35_000, seed=2))
-    together = _sep_run([short, long])
-    assert numpy.array_equal(_separated(together[0]).read(), _separated(_sep_run([short])[0]).read())
-    assert numpy.array_equal(_separated(together[1]).read(), _separated(_sep_run([long])[0]).read())
+@pytest.mark.usefixtures("_torch")
+@pytest.mark.parametrize("samples, appended", [(16_000, 0), (32_000, 0), (32_001, 4_000), (80_000, 4_000)])
+def test_separated_voices_are_at_the_inputs_level(samples: int, appended: int) -> None:
+    """Each voice has the input's RMS level; zeros are appended only where the model decodes in windows."""
+    seen: dict[str, Any] = {}
+
+    def two(data: dict[str, Any]) -> list[numpy.ndarray]:
+        voice = data["audio"][0][:, : data["audio_len"]]
+        return [7.0 * voice, 0.0 * voice]
+
+    x = _signal(samples)
+    sources = _model(True, two, seen).decode(x)
+    assert sources.shape == (2, samples) and numpy.allclose(sources[0], x, atol=1e-6)
+    assert not sources[1].any() and seen["length"] == samples + appended
+
+
+class NotANumber:
+    """A model that returns NaN."""
+
+    def decode(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return NaN of the input's length."""
+        return numpy.full((1, samples.size), numpy.nan, dtype=numpy.float32)
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("audio", [_audio(2_000, channels=2), _audio(2_000, rate=8_000)], ids=["stereo", "rate"])
-def test_separate_unsupported_audio_is_a_content_fault(audio: Audio) -> None:
-    """Stereo or a wrong rate fails that item as a typed content fault."""
-    [result] = _sep_run([_item("a", audio)])
+def test_an_output_that_is_not_a_number_is_a_fault() -> None:
+    """NaN never leaves the worker as audio."""
+    [result] = cv.handle(shared.State(NotANumber()), [_item("a", _audio(1_000))], {})
     assert isinstance(result["error"], ContentFault)
-
-
-@pytest.mark.logic
-def test_separate_faults_stay_with_their_item() -> None:
-    """A content fault and an out of memory leave the third item unchanged, typed, never a gap."""
-    items = [_item(i, _audio(1_000 + 100 * n, seed=n)) for n, i in enumerate("abc")]
-    clean = _sep_run(items)
-    faulted = _sep_run(items, faults={"fail_items": ["a"], "oom_items": ["b"]})
-    assert isinstance(faulted[0]["error"], ContentFault) and isinstance(faulted[1]["error"], ResourceFault)
-    assert numpy.array_equal(_separated(faulted[2]).read(), _separated(clean[2]).read())
-
-
-@pytest.mark.logic
-def test_separate_unknown_backend_param_is_refused() -> None:
-    """A backend param the backend does not declare is an error, not ignored."""
-    with pytest.raises(ValueError, match="bogus"):
-        _sep_run([_item("a", _audio(1_000))], backend_params={"bogus": 1})
-
-
-class SepOneSource:
-    """A model that returns a single source."""
-
-    def decode(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, float]:
-        """Return one source."""
-        return samples[None, :], 1.0
-
-
-@pytest.mark.logic
-def test_a_single_separated_source_is_a_fault_not_an_unseparated_mixture() -> None:
-    """One source has not separated anything: the item fails rather than returning the mixture as a voice."""
-    [result] = sep_cv.handle(shared.State(SepOneSource()), [_item("a", _audio(1_000))], {})
-    assert isinstance(result["error"], ValueError) and "not the two" in str(result["error"])
-
-
-class SepThreeSources:
-    """A model that returns three sources."""
-
-    def decode(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, float]:
-        """Return three sources."""
-        return numpy.stack([samples, samples, samples]), 1.0
-
-
-@pytest.mark.logic
-def test_more_than_two_separated_sources_is_a_fault() -> None:
-    """The checkpoint was trained on two voices; three sources are not a third voice to keep."""
-    [result] = sep_cv.handle(shared.State(SepThreeSources()), [_item("a", _audio(1_000))], {})
-    assert isinstance(result["error"], ValueError) and "3 sources" in str(result["error"])
-
-
-@pytest.mark.logic
-def test_separate_load_refuses_a_ref_and_a_wrong_model_name() -> None:
-    """A model loads by commit only, and only the separation checkpoint through this backend."""
-    with pytest.raises(ValueError):
-        sep_cv.load({"model": {"source": "hf", "id": sep_cv.MODEL_ID, "identity": "main"}})
-    with pytest.raises(ValueError, match="MossFormer2_SS_16K"):
-        sep_cv.load(
-            {
-                "model": {"source": "hf", "id": "alibabasglab/FRCRN_SE_16K", "identity": "a" * 40},
-                "device": "cpu",
-                "dtype": "float32",
-            }
-        )

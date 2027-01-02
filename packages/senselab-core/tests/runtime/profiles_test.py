@@ -56,14 +56,16 @@ GPU = HardwareInfo(
 )
 
 
-def _backend(
+def _backend(  # noqa: PLR0913 - what the tests vary
     name: str,
     stack: str,
     devices: tuple[str, ...] = ("cpu",),
     env: Env | None = None,
     device_memory_bytes: int | None = None,
+    input_types: dict[str, str] | None = None,
 ) -> BackendSpec:
     return BackendSpec(
+        input_types=input_types or {},
         device_memory_bytes=device_memory_bytes,
         task="t",
         name=name,
@@ -133,6 +135,27 @@ def test_a_preference_can_name_one_of_the_backends_that_share_a_stack() -> None:
         for name in ("one", "b2")
     }
     assert picked["one"].backend.name == "b1" and picked["b2"].backend.name == "b2"
+
+
+@pytest.mark.logic
+def test_a_backend_that_reads_what_the_step_is_given_goes_before_the_first_declared() -> None:
+    """A stated preference still wins, and a step given something else, or nothing known, takes the first."""
+    task = TASK.model_copy(update={"inputs": {"audio": "Sequenced"}})
+    registry = Registry()
+    registry.add_task(task)
+    registry.add_backend(_backend("b1", "one"))
+    registry.add_backend(_backend("b2", "two", input_types={"audio": "Video"}))
+    first = _profile(stack_preferences={"t": ["one"]})
+    for profile, given, name in (
+        (_profile(), {"audio": "Video"}, "b2"),
+        (_profile(), {"audio": "Audio"}, "b1"),
+        (_profile(), None, "b1"),
+        (first, {"audio": "Video"}, "b1"),
+    ):
+        placed = resolve_execution(task, _entry(), profile, NO_GPU, registry, CAT, given=given)
+        assert placed.backend.name == name
+    why = resolve_execution(task, _entry(), _profile(), NO_GPU, registry, CAT, given={"audio": "Video"}).explain()
+    assert "reads Video, which it is given" in why
 
 
 @pytest.mark.logic

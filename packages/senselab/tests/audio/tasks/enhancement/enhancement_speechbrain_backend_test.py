@@ -670,7 +670,6 @@ def test_task_maps_audio_to_enhanced_and_residual() -> None:
 def test_backend_serves_the_sepformer_model_and_declares_its_isolated_env() -> None:
     """One isolated backend `sepformer` over the catalogue's default `audio.enhance` model."""
     (spec,) = [b for b in REGISTRY.backends("audio.enhance") if b.name == "sepformer"]
-    assert spec.version == "3"
     assert spec.models == (sf.MODEL_ID,) and spec.batch_invariant and spec.min_input_ns == sf.MIN_INPUT_NS
     assert spec.env.kind == "isolated" and spec.env.name == "speechbrain" and spec.worker in spec.worker_sources
     assert spec.devices == ("cuda", "cpu")

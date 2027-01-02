@@ -16,7 +16,7 @@ sets:
   permissive:
     ids: [MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, ISC, PSF-2.0, Python-2.0, Unlicense, Zlib, CC0-1.0]
   permissive-other:
-    ids: [MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, BSD-3-Clause-Clear, BSD-2-Clause-Patent, FTL, MIT-open-group, HPND, HPND-sell-variant, IJG, libpng-2.0, libtiff]
+    ids: [MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, BSD-3-Clause-Clear, BSD-2-Clause-Patent, FTL, MIT-open-group, HPND, HPND-sell-variant, IJG, libpng-2.0, libtiff, OpenSSL]
   vendor-eula:
     ids: [LicenseRef-NVIDIA-Proprietary, LicenseRef-NVIDIA-Software-License-Agreement]
   runtime-exception:
@@ -116,6 +116,7 @@ manual:
 - {package: flash-linear-attention, expression: MIT, source: flash_linear_attention 0.6.0 wheel licenses/LICENSE and License field, verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: flashinfer-cubin, expression: Apache-2.0, source: flashinfer_cubin 0.6.17 wheel License field (from the FlashInfer release), verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: flashinfer-jit-cache, expression: Apache-2.0, source: flashinfer_jit_cache 0.6.17+cu130 wheel License field (from the FlashInfer release), verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
+- {package: pysocks, expression: BSD-3-Clause, source: PySocks 1.7.1 sdist LICENSE, verified: {date: '2027-01-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: pypdfium2, expression: BSD-3-Clause AND Apache-2.0, source: pypdfium2 5.16.1 wheel License field and licenses/LICENSES, verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: pyannote-audio, expression: MIT, source: pyannote_audio 4.0.7 wheel licenses/LICENSE and https://github.com/pyannote/pyannote-audio/blob/main/LICENSE, verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: pyannote-core, expression: MIT, source: https://github.com/pyannote/pyannote-core/blob/main/LICENSE, verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
@@ -245,6 +246,147 @@ bundled_libraries:
       expression: MIT
       source: https://gitlab.freedesktop.org/mesa/drm/-/blob/main/xf86drm.c
       verified: {date: '2026-12-26', how: manual}
+  opencv-python:
+    Qt5Core:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    Qt5Gui:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    Qt5Test:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    Qt5Widgets:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    Qt5XcbQpa:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    X11-xcb:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libx11/-/blob/master/COPYING; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    Xau:
+      expression: MIT-open-group
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    avcodec:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified: {date: '2027-01-01', how: manual}
+    avformat:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified: {date: '2027-01-01', how: manual}
+    avutil:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified: {date: '2027-01-01', how: manual}
+    crypto:
+      expression: OpenSSL
+      source: https://www.openssl.org/source/license-openssl-ssleay.txt, which covers OpenSSL 1.1.1w, the version string of the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    gfortran:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    openblas-r0-f650aae0.3.3:
+      expression: BSD-3-Clause
+      source: https://github.com/OpenMathLib/OpenBLAS/blob/develop/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    png16:
+      expression: libpng-2.0
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    quadmath:
+      expression: LGPL-2.1-or-later
+      source: https://gcc.gnu.org/onlinedocs/libquadmath/; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    qxcb:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    ssl:
+      expression: OpenSSL
+      source: https://www.openssl.org/source/license-openssl-ssleay.txt, which covers OpenSSL 1.1.1w, the version string of the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    swresample:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified: {date: '2027-01-01', how: manual}
+    swscale:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified: {date: '2027-01-01', how: manual}
+    vpx:
+      expression: BSD-3-Clause
+      source: https://chromium.googlesource.com/webm/libvpx/+/refs/heads/main/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-icccm:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-image:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-keysyms:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libxcb-keysyms/-/blob/master/keysyms/keysyms.c; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-randr:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-render:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-render-util:
+      expression: HPND-sell-variant
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-shape:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-shm:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-sync:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-util:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-xfixes:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-xinerama:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xcb-xkb:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xkbcommon:
+      expression: MIT AND ISC AND MIT-open-group AND HPND AND HPND-sell-variant
+      source: https://github.com/xkbcommon/libxkbcommon/blob/master/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
+    xkbcommon-x11:
+      expression: MIT AND ISC AND MIT-open-group AND HPND AND HPND-sell-variant
+      source: https://github.com/xkbcommon/libxkbcommon/blob/master/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
   opencv-contrib-python:
     avcodec:
       expression: LGPL-2.1-or-later
@@ -620,7 +762,16 @@ bundled_libraries:
       expression: MIT
       source: https://github.com/libffi/libffi/blob/master/LICENSE
       verified: {date: '2026-11-01', how: manual}
+  llvmlite:
+    llvmlite:
+      expression: BSD-2-Clause AND Apache-2.0 WITH LLVM-exception
+      source: llvmlite's license and LLVM's, which the library links statically (https://github.com/numba/llvmlite/blob/main/LICENSE)
+      verified: {date: '2027-01-01', how: manual}
   numpy:
+    openblas64_p-r0-0cf96a72.3.23.dev:
+      expression: BSD-3-Clause
+      source: https://github.com/OpenMathLib/OpenBLAS/blob/develop/LICENSE; library file in the numpy 1.26.4 manylinux_2_17_x86_64 wheel
+      verified: {date: '2027-01-01', how: manual}
     scipy_openblas64:
       expression: BSD-3-Clause
       source: https://github.com/MacPython/openblas-libs/blob/main/LICENSE
