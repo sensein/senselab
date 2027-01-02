@@ -476,7 +476,7 @@ def _prepare_dataset(
     for item in recordings:
         try:
             audio = _prepared_audio(speech[item.id], noise_segments.get(item.id), snr_db)
-            path = out_dir / "audio" / name / f"{item.id}.wav"
+            path = out_dir / "audio" / name / f"{item.id}.flac"
             path.parent.mkdir(parents=True, exist_ok=True)
             sl.write_audio(audio, path, replace=True)
         except Exception as error:  # noqa: BLE001 - one recording's preparation stops no other recording
@@ -681,7 +681,7 @@ def run_all(
             ),
         )
     if not results:
-        raise ValueError(f"no condition could be prepared; see the preparation failures in {out}")
+        raise ValueError(f"no recording could be prepared: {prep_failures[:3]}")
     noise_source = f"white noise, seed {sample.seed}" if noise_files is None else f"folder {noise_dir}"
     meta = ReportMeta(
         per_speaker=sample.per_speaker,
