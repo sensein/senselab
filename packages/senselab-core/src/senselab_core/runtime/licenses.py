@@ -11,7 +11,7 @@ refuses.
 
 import json
 import re
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Set
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -335,7 +335,7 @@ class LicensePolicy:
     allow: frozenset[str] | None = None
     refuse: frozenset[str] = frozenset()
     allow_unlicensed_hits: bool = False
-    accept: frozenset[str] = frozenset()
+    accept: Set[str] = frozenset()
 
     def __post_init__(self) -> None:
         """Hold `accept` as a set of names; refuse a text, whose letters would be taken for names."""

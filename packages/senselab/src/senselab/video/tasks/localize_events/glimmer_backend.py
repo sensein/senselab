@@ -5,12 +5,12 @@ from importlib import resources
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import DeclaredParams, Env, backend
-from senselab_core.kernel.variations import Variation
+from senselab_core.kernel.declare import DeclaredParams
 
 from senselab.device_memory import stated_bytes
-from senselab.multimodal.backend import FRAME_NOTES, FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
-from senselab.multimodal.vllm_settings import LAUNCH_VARIABLES, EngineParams, EngineSettings, engine_settings
+from senselab.multimodal.backend import FRAME_NOTES, FRAMES, WINDOWING
+from senselab.multimodal.glimmer import glimmer_backend
+from senselab.multimodal.vllm_settings import EngineParams, EngineSettings, engine_settings
 from senselab.video.tasks.localize_events.api import SETTINGS_SOURCE as TASK_SOURCE
 from senselab.video.tasks.localize_events.api import packaged_settings
 from senselab.video.tasks.localize_events.glimmer import MUSE_GLIMMER, WORKER_MODULE
@@ -109,34 +109,21 @@ class GlimmerParams(EngineParams):
     )
 
 
-@backend(
-    task="video.localize_events",
-    name="glimmer",
-    version="1",
-    stack="vllm",
-    env=Env.isolated("vllm-glimmer"),
+@glimmer_backend(
+    "video.localize_events",
+    WORKER_MODULE,
+    FRAMES,
+    FRAME_NOTES,
+    WINDOWING,
+    "senselab.video.tasks.localize_events.reply",
+    "senselab.video.tasks.localize_events.vllm",
     models=(MUSE_GLIMMER,),
-    devices=("cuda",),
-    varies=(Variation(on="cuda"),),
-    precision={"cuda": "bfloat16"},
     params=GlimmerParams,
-    load_stub={"stub": True, "device": "cpu"},
     batch_invariant=False,
     output_affecting=("batch_formation",),
     reads_clips=True,
     supports={name: (getattr(packaged_settings(), name),) for name in UNUSED},
-    launch_variables=LAUNCH_VARIABLES,
     device_memory_bytes=stated_bytes(resources.files("senselab").joinpath(MEMORY_SOURCE)),
-    worker=WORKER_MODULE,
-    worker_sources=worker_sources(
-        WORKER_MODULE,
-        FRAMES,
-        FRAME_NOTES,
-        VLLM_ENGINE,
-        WINDOWING,
-        "senselab.video.tasks.localize_events.reply",
-        "senselab.video.tasks.localize_events.vllm",
-    ),
     data_sources=(ENGINE_SOURCE, SETTINGS_SOURCE, TASK_SOURCE, MEMORY_SOURCE),
 )
 class Glimmer:

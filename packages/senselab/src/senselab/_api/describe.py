@@ -299,7 +299,7 @@ def _model(entry: CatalogueEntry) -> dict[str, Any]:
     return {
         "id": entry.id,
         "name": entry.name,
-        "gives": entry.gives,
+        "gives": {task: entry.gives_in(task) for task in entry.tasks},
         "revision": entry.revision,
         "tasks": list(entry.tasks),
         "default_for": list(entry.default_for),
@@ -323,9 +323,9 @@ def _companion(companion: Companion, catalogue: Catalogue) -> dict[str, Any]:
 def models(task: str | None = None, catalogue: Catalogue | None = None) -> ModelRecords:
     """Return the models of tool `task`, or of the whole catalogue: printed, a table with the default and its reason.
 
-    It is a list of records `{id, name, gives, revision, tasks, default_for, backends, stacks, license, unclear}`, in
-    catalogue order. `sl.video.body_pose.models` prints the same table and has each model by its `name`, as `model=`
-    takes it. `catalogue` is the packaged one when None.
+    It is a list of records `{id, name, gives, revision, tasks, default_for, backends, stacks, license, unclear}`,
+    in catalogue order; `gives` holds a text for each of its tasks. `sl.video.body_pose.models` prints the same
+    table and has each model by its `name`, as `model=` takes it. `catalogue` is the packaged one when None.
 
     Raises:
         ApiError: `unknown_task`, with the closest declared names.

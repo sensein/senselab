@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from pipeline_fixture import recording, stand_in
+from pydantic import ValidationError
 from senselab._api.call import ApiError, callable_names
 from senselab._api.default_models import RULE, default_model
 from senselab._api.packaged import CATALOGUE
@@ -44,6 +45,7 @@ NAMES = {
     "text.classify": ["TwitterRoBERTaSentiment", "EmotionDistilRoBERTa"],
     "text.decide": ["Clef", "ClefFlash"],
     "text.dialogue_acts": ["Gemma4_31B"],
+    "text.judge_masking": ["Gemma4_31B", "Clef", "MuseGlimmer1_5"],
     "text.pii_spans": ["Gemma4_31B", "Clairic", "ClairicFlash"],
     "video.active_speaker": ["LRASD"],
     "video.body_pose": ["MoveNet", "MediaPipePose", "RTMW"],
@@ -96,6 +98,15 @@ def test_a_tool_without_models_has_no_members() -> None:
         if spec.name in {t for e in CATALOGUE.entries for t in e.tasks} or not hasattr(sl, spec.name.split(".")[0]):
             continue
         assert not any(hasattr(_tool(name), "models") for name in callable_names(spec)), spec.name
+
+
+@pytest.mark.contract
+def test_a_model_of_several_tools_says_what_it_gives_in_each() -> None:
+    """One text for all of them would describe another tool; an entry that leaves a tool out is refused."""
+    shared = [e for e in CATALOGUE.entries if len(e.tasks) > 1]
+    assert shared and all(len({e.gives_in(task) for task in e.tasks}) == len(e.tasks) for e in shared)
+    with pytest.raises(ValidationError, match="gives names"):
+        type(shared[0]).model_validate({**shared[0].model_dump(), "gives": {shared[0].tasks[0]: "x"}})
 
 
 @pytest.mark.contract
@@ -198,7 +209,8 @@ def test_every_table_lists_every_model_and_marks_what_is_refused() -> None:
         assert [n for n in names if re.search(rf"^{n}\b", shown, re.M)] == names
         assert ("*" in shown) is any(m["refused"] for m in _entry(task)["models"]), task
         assert (RULE in " ".join(shown.split())) is (task in {t for e in CATALOGUE.entries for t in e.default_for})
-    assert "no default" in str(sl.models("audio.align")) and "no default" in str(sl.models("text.dialogue_acts"))
+    assert "no default" in str(sl.models("audio.align"))
+    assert "Name no model and backend rules runs, which needs none." in str(sl.models("text.dialogue_acts"))
     assert "no model to choose" in str(sl.models("signal.resample"))
     everything = str(sl.models())
     assert all(
@@ -241,6 +253,8 @@ reveal_type(sl.audio.diarize("a.wav"))
 sl.video.body_pose.models.RTWM
 sl.video.body_pose("a.mp4")
 sl.signal.resample.models
+sl.signal.resample(sl.signal.channels("a.wav", op="mean").outputs["channels"], target_rate=16000)
+sl.LicensePolicy(accept={"Tau-J/RTMPose"})
 """
 
 

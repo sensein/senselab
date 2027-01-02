@@ -1,6 +1,6 @@
 """Annotations, embeddings, intervals and events."""
 
-from typing import cast
+from typing import Any, cast
 
 import numpy
 import pytest
@@ -555,6 +555,48 @@ def test_a_transcript_without_a_language_keeps_its_format_and_its_identity() -> 
     wire = named.model_dump(mode="json")
     assert (wire["format"], wire["language"]) == ("transcript@3.1", "fr")
     assert Transcript.model_validate(wire) == named and named != plain
+
+
+@pytest.mark.logic
+def test_transcript_node_scores_are_optional_and_bump_the_format_only_when_present() -> None:
+    """The new scores default to None and are not written out; a scored node is `transcript@3.2`."""
+    plain = Transcript(segments=(TranscriptNode(text="bonjour"),))
+    wire = plain.model_dump(mode="json")
+    assert wire["format"] == "transcript@3.0"
+    assert "no_speech_prob" not in wire["segments"][0] and "token_entropy" not in wire["segments"][0]
+    assert plain.segments[0].no_speech_prob is None and plain.segments[0].token_entropy is None
+
+    scored = Transcript(
+        segments=(TranscriptNode(text="bonjour", no_speech_prob=0.02, token_entropy=0.8),), language="fr"
+    )
+    wire = scored.model_dump(mode="json")
+    assert wire["format"] == "transcript@3.2"
+    assert wire["segments"][0]["no_speech_prob"] == 0.02 and wire["segments"][0]["token_entropy"] == 0.8
+    assert from_wire_form(wire_form(scored)) == scored
+    assert scored != plain
+
+    nested = Transcript(segments=(TranscriptNode(text="a b", children=(TranscriptNode(text="a", token_entropy=1.5),)),))
+    assert nested.format == "transcript@3.2"
+
+    old: dict[str, Any] = {
+        "format": "transcript@3.0",
+        "segments": [{"text": "hi", "span": None, "confidence": None, "children": []}],
+        "extent": None,
+        "time_step_ns": None,
+    }
+    read = cast(Transcript, from_wire_form(old))
+    assert read.segments[0].no_speech_prob is None and read.segments[0].token_entropy is None
+    assert from_wire_form(wire_form(read)) == read
+    assert "no_speech_prob" not in read.model_dump(mode="json")["segments"][0]
+
+    for bad in (
+        {"no_speech_prob": 1.5},
+        {"no_speech_prob": -0.1},
+        {"token_entropy": -0.1},
+        {"token_entropy": float("nan")},
+    ):
+        with pytest.raises(ValidationError):
+            TranscriptNode(text="x", **bad)
 
 
 @pytest.mark.logic

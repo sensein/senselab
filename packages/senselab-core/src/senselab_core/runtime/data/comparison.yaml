@@ -190,6 +190,8 @@ types:
       extent.clock_id: exact
       '*text': exact
       '*confidence': {close: probability}
+      '*no_speech_prob': {close: probability}
+      '*token_entropy': {close: value}
       '*span': optional
       '*span.start_ns': {close: frames, frames: 1}
       '*span.end_ns': {close: frames, frames: 1}

@@ -4846,6 +4846,28 @@ that touch or overlap are joined, as the trial did, since some events lie less t
 56.05 GiB and the KV cache 12.14 GiB. The engine takes a share of the card (`gpu_memory_utilization`), so less may be enough
 for fewer requests at once; no smaller card was tried.
 
+## packages/senselab/src/senselab/data/device_memory/judge_masking_glimmer.yaml
+
+### device_memory_bytes
+
+That of `localize_events_glimmer.yaml`: the same model in the same engine with the same share of the card. On an H100 of 81,559 MiB the task used at most 71,851 MiB, under the stated 75,139 MiB.
+
+## packages/senselab/src/senselab/data/server_settings/judge_masking_glimmer.yaml
+
+### settings
+
+`max_model_len` 32768: the prompt of a transcript of 5,000 words has about 7,000 tokens, and a reply with its reasoning is given up to 16,384. `max_num_seqs` 1: the worker asks about one text at a time. `gpu_memory_utilization` 0.9 and the other keys are those of `localize_events_glimmer.yaml`, the same model in the same engine.
+
+## packages/senselab/src/senselab/data/server_settings/judge_masking_vllm.yaml
+
+### memory
+
+The figures of `pii_spans_vllm.yaml`: the same model in the same vLLM. `kv_requests` is 1 where that file has 2, as a request here is twice as long: the server needs the same memory. Requests that do not fit together wait.
+
+### settings
+
+`max_model_len` 16384, twice that of `text.pii_spans`: a transcript of several thousand words is judged whole, so that a name is read with all that is said about it. It leaves 12,288 tokens for the prompt, about 9,000 words. A longer text is refused by the server, which counts the tokens. The other values are those of `pii_spans_vllm.yaml`.
+
 ## packages/senselab/src/senselab/data/server_settings/localize_events_glimmer.yaml
 
 ### settings
@@ -5631,6 +5653,26 @@ The whole hour takes as long and as much memory as before.
 ### max_input_tokens
 
 16384: the default `max_length` of `encode_record` in the model's pinned code, which cuts the state to it without a sign. senselab counts first and refuses. The base models take longer inputs; how well the decision head reads them was not measured.
+
+## packages/senselab/src/senselab/data/task_settings/judge_masking.yaml
+
+### task
+
+`instruction`, `kinds`: the wording that found most in `benchmarks/left_identifiers.py`, with six kinds in place of five, named as the categories of `text.pii_spans`; the kind of numbers was split in CONTACT and ID. The wordings of `question` for `clef` are the same words as a question. Saying in the question that placeholders do not count made Clef miss names beside placeholders, so the placeholders are replaced before it reads. `placeholder`: capitals in square brackets, the form that triage writes.
+
+### vllm
+
+`max_new_tokens` 4096: about 100 rows. `template` is empty: with `enable_thinking` Gemma found no more and flagged more clean texts (9 against 4 of 216 without capitals).
+
+### glimmer
+
+`reasoning_effort` high is what was compared. `max_new_tokens` 16384: twice the bound of that comparison, in which no reply was cut off, as a long text can hold more. `current_date` fixes what the template would else fill in with the day of the run. `answer_opens`: the mark of the message to the user in the model's reply; the reasoning before it can hold a draft.
+
+### clef
+
+`least_probability` 0.5 and `piece_words` 100. On the 432 short texts of `benchmarks/left_identifiers.py` every identifier left gave at least 0.130 and no clean text more than 0.073, so a cut of 0.1 was tried. It was kept only if texts it was not chosen on confirmed it, by the rule below. They did not: (b) failed, with 20 of 216 clean texts flagged (9.3 %) in `short` and in `short-plain`. (a) and (c) held: over the sets with something left 0.1 found 1030 of 1036 and 0.5 found 954, and `long` had 0.42 false rows per 1,000 words. So the cut is the even chance, at which Clef found 204 of 216 in the written short texts and 177 of 216 in those without capitals, and flagged none. `piece_words` 100: a piece of 100 words is not much longer than those short texts, and a row says where to look. `stand_ins`: the neutral words of the comparison, for the names of placeholders that a masking may use.
+
+Rule for `least_probability`, written down before any score on the texts of `benchmarks/judge_masking.py` was seen. 0.1 stays if all three hold on those texts, and it is 0.5 otherwise. (a) Over the sets with something left (`short`, `short-plain`, `several`, `several-plain`, `long`), taken together, 0.1 finds at least 1 percentage point more of what is left than 0.5. (b) At 0.1, at most 5 % of the clean texts of `short`, and of `short-plain`, are flagged. (c) At 0.1, `long` has at most 1 false row per 1,000 words.
 
 ## packages/senselab/src/senselab/signal/data/above_background.yaml
 

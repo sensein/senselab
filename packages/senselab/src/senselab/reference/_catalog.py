@@ -192,7 +192,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
             {
                 "id": m["id"],
                 "name": m["name"],
-                "gives": m["gives"],
+                "gives": m["gives"][name],
                 "revision": m["revision"],
                 "backends": m["backends"],
                 "license": _license(m["license"]),

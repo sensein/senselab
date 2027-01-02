@@ -200,12 +200,13 @@ class CatalogueEntry(Frozen):
     backend reads, which a fetch leaves out. `languages` holds the ISO 639 codes of the languages a model was made for;
     one that states none takes those of its backend. `why_default` says why it is the default of a
     task of `default_for`. `name` is the short name people write for it in code, a Python name that no other model of
-    its tasks has and that stays when the revision moves. `gives` says in a few words what it gives.
+    its tasks has and that stays when the revision moves. `gives` says in a few words what it gives,
+    or what it gives in each of its tasks.
     """
 
     id: NonEmptyStr
     name: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
-    gives: NonEmptyStr | None = None
+    gives: NonEmptyStr | Annotated[Mapping[NonEmptyStr, NonEmptyStr], AfterValidator(FrozenMapping)] | None = None
     revision: NonEmptyStr
     tasks: tuple[NonEmptyStr, ...]
     backends: tuple[NonEmptyStr, ...]
@@ -242,6 +243,11 @@ class CatalogueEntry(Frozen):
             raise ValueError(f"a name is written in code, and {v!r} is a word of Python")
         return v
 
+    def gives_in(self, task: str) -> str:
+        """Return what the model gives in `task`, empty when the entry does not say."""
+        said = self.gives.get(task) if isinstance(self.gives, Mapping) else self.gives
+        return said or ""
+
     @property
     def ref(self) -> ModelRef:
         """The pinned reference of this entry: `<id>@<revision>`, or `<source>:<id>#sha256=<revision>` off the hub."""
@@ -253,6 +259,8 @@ class CatalogueEntry(Frozen):
         _ = self.ref
         if not set(self.default_for) <= set(self.tasks):
             raise ValueError(f"{self.id}: default_for {sorted(set(self.default_for) - set(self.tasks))} not in tasks")
+        if isinstance(self.gives, Mapping) and set(self.gives) != set(self.tasks):
+            raise ValueError(f"{self.id}: gives names {sorted(self.gives)}, not its tasks {sorted(self.tasks)}")
         if extra := sorted(set(self.why_default) - set(self.default_for)):
             raise ValueError(f"{self.id}: why_default names {extra}, which it is not the default for")
         return self

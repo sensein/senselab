@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 
 from senselab_core.kernel._base import closest
-from senselab_core.kernel.declare import REGISTRY, Registry
+from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.licenses import allow_line
@@ -122,7 +122,7 @@ class Choice:
             f"{license_id} *" if self.refused else license_id,
             "needed" if self.entry.license.gated else "no",
             self.gpu,
-            self.entry.gives or "",
+            self.entry.gives_in(self.task),
         )
 
 
@@ -153,6 +153,11 @@ class ModelRecords(list[dict[str, Any]]):
         return self._text
 
 
+def runs_alone(backends: Iterable[BackendSpec]) -> str | None:
+    """Return the name of the backend that a call without a model runs, when it is one that takes no model."""
+    return next((b.name for b in backends if not b.models), None)
+
+
 def models_text(task: str | None, catalogue: Catalogue) -> str:
     """Return the table of the models of `task`, or of every tool when None, and what to know of them below it."""
     if task is None:
@@ -165,6 +170,8 @@ def models_text(task: str | None, catalogue: Catalogue) -> str:
         said = f"The default is {chosen.entry.name or chosen.entry.id}. {_plain(chosen.text, found)}"
     elif any(task in c.entry.default_for for c in found):
         said = RULE
+    elif alone := runs_alone(REGISTRY.backends(task)):
+        said = f"Name no model and backend {alone} runs, which needs none."
     else:
         said = "There is no default, so name one."
     parts = [_aligned(HEADER, [c.cells for c in found]), _wrapped(said)]

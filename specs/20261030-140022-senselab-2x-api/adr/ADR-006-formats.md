@@ -1064,7 +1064,7 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 
 - `catalogue@2.8` adds an entry's `name` and `gives`. `name` is a Python name, unique among the models of a task: the
   generated API has it as a member of `sl.<tool>.models`, and the member is the text of the pinned reference. `gives`
-  says in a few words what the model gives, for the table of a tool's models.
+  says in a few words what the model gives, for the table of a tool's models: one text, or one for each of its tasks.
 - A name is a promise to code that uses it, so it stays when the revision moves. A model of another id is another entry
   with a name of its own. A contract test of the packaged catalogue holds the names, and fails for a model of a tool
   without one; a catalogue of a user may leave both out.

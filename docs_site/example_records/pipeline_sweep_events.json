@@ -74,10 +74,115 @@
             "reused": null
         }
     ],
-    "started": "2026-12-30T20:53:19+00:00",
-    "seconds": 346.5,
-    "senselab_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
-    "source_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
+    "provenance": {
+        "steps": {
+            "segments": {
+                "task": "signal.merge_windows",
+                "model": null,
+                "runs": 1
+            },
+            "localize_events": {
+                "task": "video.localize_events",
+                "model": "meta-models/Muse-Glimmer-1.5-30B",
+                "runs": 5
+            },
+            "demux": {
+                "task": "multimodal.demux",
+                "model": null,
+                "runs": 1
+            },
+            "clips": {
+                "task": "signal.crop",
+                "model": null,
+                "runs": 1
+            },
+            "windows": {
+                "task": "signal.windows",
+                "model": null,
+                "runs": 1
+            },
+            "points": {
+                "task": "signal.merge_windows",
+                "model": null,
+                "runs": 1
+            },
+            "place": {
+                "task": "signal.place",
+                "model": null,
+                "runs": 1
+            }
+        },
+        "arrows": [
+            [
+                "localize_events",
+                "segments"
+            ],
+            [
+                "clips",
+                "segments"
+            ],
+            [
+                "demux",
+                "localize_events"
+            ],
+            [
+                "clips",
+                "localize_events"
+            ],
+            [
+                "input.video",
+                "demux"
+            ],
+            [
+                "input.video",
+                "clips"
+            ],
+            [
+                "windows",
+                "clips"
+            ],
+            [
+                "input.video",
+                "windows"
+            ],
+            [
+                "segments",
+                "output.failed"
+            ],
+            [
+                "localize_events",
+                "points"
+            ],
+            [
+                "clips",
+                "points"
+            ],
+            [
+                "points",
+                "output.points"
+            ],
+            [
+                "segments",
+                "output.segments"
+            ],
+            [
+                "localize_events",
+                "place"
+            ],
+            [
+                "clips",
+                "place"
+            ],
+            [
+                "place",
+                "output.unjoined"
+            ]
+        ]
+    },
+    "started": "2026-12-30T22:26:56+00:00",
+    "seconds": 5.6,
+    "senselab_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
+    "source_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
     "dirty": false,
     "dataset": {
         "repo": "sensein/senselab-examples",

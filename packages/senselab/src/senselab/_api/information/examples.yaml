@@ -53,6 +53,13 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+text.judge_masking: |
+  import senselab as sl
+
+  text = "[NAME] told me to call Lucia before [DATE]."
+  found = sl.text.judge_masking(text)
+  for start, end, kind, reason in zip(found.left.start, found.left.end, found.left.label, found.reasons.label):
+      print(start, end, kind, reason)
 labels.membership: |
   import senselab as sl
 
