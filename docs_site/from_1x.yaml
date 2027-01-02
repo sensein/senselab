@@ -514,7 +514,7 @@ rows:
   1x: extract_embeddings_from_text
   tasks: [text.embeddings]
   status: partial
-  note: One text a call (map over a list). One vector per text, or per token with `pool="none"`, through transformers. 1.x gave for a plain Hugging Face model every layer's vector for each token; 2.x gives the last layer only, so other layers are not reachable. A sentence-transformers model's own pooling and further layers are not read; `pool` and `normalize` set them.
+  note: One text a call (map over a list). One vector per text, or per token with `pool="none"`, through transformers. 1.x gave for a plain Hugging Face model every layer's vector for each token; 2.x gives the last layer only, so other layers are not reachable. The model's own pooling and normalization are read; a further layer of a sentence-transformers model (Dense) is not, so such a model needs `pool` and `normalize`.
 - area: Workflows
   1x: extract_health_measurements
   tasks: []

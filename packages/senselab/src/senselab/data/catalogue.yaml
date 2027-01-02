@@ -188,6 +188,24 @@ entries:
     source: j-hartmann/emotion-english-distilroberta-base README.md at 0e1cd914e3d46199ed785853e12b57304e04178b (states no license; the repository ships no license file)
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
+- id: ibm-granite/granite-embedding-small-english-r2
+  name: GraniteEmbeddingSmallR2
+  gives: a vector of 384 numbers for a text, or one for each token
+  revision: 2ab6fa8ea2d674564defd37171ae19079b864b33
+  tasks: [text.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  unused: [pytorch_model.bin]
+  default_for: [text.embeddings]
+  why_default:
+    text.embeddings:
+      why: Openly licensed, needs no sign-up and runs on a CPU; senselab has not evaluated it.
+  languages: [en]
+  license:
+    expression: Apache-2.0
+    source: ibm-granite/granite-embedding-small-english-r2 README.md at 2ab6fa8ea2d674564defd37171ae19079b864b33
+    verified: {date: 2027-01-02, how: hf-card}
+    gated: false
 - id: sentence-transformers/all-MiniLM-L6-v2
   name: AllMiniLML6V2
   gives: a vector of 384 numbers for a text, or one for each token
@@ -196,10 +214,7 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   unused: [onnx/*, openvino/*, pytorch_model.bin, rust_model*, tf_model.h5]
-  default_for: [text.embeddings]
-  why_default:
-    text.embeddings:
-      why: Its card gives Apache-2.0 and it needs no sign-up, but its training data has non-commercial terms; no other model here does this task.
+  default_for: []
   languages: [en]
   license:
     expression: Apache-2.0

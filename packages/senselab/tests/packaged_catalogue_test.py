@@ -19,7 +19,10 @@ TEXT_CLASSIFY_MODELS = (
     "cardiffnlp/twitter-roberta-base-sentiment-latest",
     "j-hartmann/emotion-english-distilroberta-base",
 )
-TEXT_EMBEDDINGS_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+TEXT_EMBEDDINGS_MODELS = (
+    "ibm-granite/granite-embedding-small-english-r2",
+    "sentence-transformers/all-MiniLM-L6-v2",
+)
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 AFFECT_MODEL = "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"
 VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-256")
@@ -97,6 +100,7 @@ SOURCES = (
     "j-hartmann",
     "jh4574",
     "litert-community",
+    "ibm-granite",
     "maai-kyoto",
     "meta-models",
     "metrika-labs",
@@ -133,8 +137,8 @@ def test_packaged_catalogue_loads() -> None:
             DESCRIBE_MODEL,
             PEOPLE_MODEL,
             AFFECT_MODEL,
-            TEXT_EMBEDDINGS_MODEL,
         )
+        + TEXT_EMBEDDINGS_MODELS
         + FACE_MODELS
         + POSE_MODELS
         + NEMO_MODELS
@@ -166,8 +170,9 @@ def test_packaged_catalogue_loads() -> None:
         assert catalogue.entry(model).tasks == ("audio.classify",)
     assert catalogue.default("audio.classify").id == CLASSIFY_MODELS[0]
     assert catalogue.default("text.classify").id == TEXT_CLASSIFY_MODELS[0]
-    assert catalogue.default("text.embeddings").id == TEXT_EMBEDDINGS_MODEL
-    assert catalogue.entry(TEXT_EMBEDDINGS_MODEL).license.commercial_use == "yes"
+    assert catalogue.default("text.embeddings").id == TEXT_EMBEDDINGS_MODELS[0]
+    for model in TEXT_EMBEDDINGS_MODELS:
+        assert catalogue.entry(model).license.commercial_use == "yes"
     assert [catalogue.entry(m).license.commercial_use for m in TEXT_CLASSIFY_MODELS] == ["yes", "unknown"]
     assert catalogue.entry(ENHANCE_MODEL).license.commercial_use == "yes"
     assert catalogue.default("audio.enhance").id == ENHANCE_MODEL

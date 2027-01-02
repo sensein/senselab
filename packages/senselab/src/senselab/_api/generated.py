@@ -12243,6 +12243,7 @@ class text:
         name = "text.embeddings"
 
         class _Models(Models):
+            GraniteEmbeddingSmallR2: str
             AllMiniLML6V2: str
 
         models = _Models("text.embeddings")
@@ -12251,7 +12252,7 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
-            pool: Literal["mean", "cls", "none"] = "mean",
+            pool: Literal["mean", "cls", "none"] | None = None,
             normalize: bool | None = None,
             long_text: Literal["window", "truncate"] = "window",
             overlap_tokens: int | None = None,
@@ -12272,7 +12273,7 @@ class text:
         def with_params(
             self,
             *,
-            pool: Literal["mean", "cls", "none"] = UNSET,
+            pool: Literal["mean", "cls", "none"] | None = UNSET,
             normalize: bool | None = UNSET,
             long_text: Literal["window", "truncate"] = UNSET,
             overlap_tokens: int | None = UNSET,
@@ -12330,7 +12331,7 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        pool: Literal["mean", "cls", "none"] = "mean",
+        pool: Literal["mean", "cls", "none"] | None = None,
         normalize: bool | None = None,
         long_text: Literal["window", "truncate"] = "window",
         overlap_tokens: int | None = None,
@@ -12341,15 +12342,16 @@ class text:
 
         Limits:
             - Accuracy is not evaluated.
-            - The default model, sentence-transformers/all-MiniLM-L6-v2, was trained for English sentences
-              and short paragraphs. Its card gives Apache-2.0 and names training data with non-commercial
-              terms, so it is refused until you accept it:
+            - `pool` and `normalize`, when not given, are what the model's repository states, and a model
+              that states none that this tool has is refused until they are given.
+            - The default model, ibm-granite/granite-embedding-small-english-r2, is for English. It pools
+              the first token, does not normalize, and takes 8192 tokens at once.
+            - sentence-transformers/all-MiniLM-L6-v2 takes 256 tokens and normalizes its mean over the
+              tokens. Its card gives Apache-2.0 and names training data with non-commercial terms, so it is
+              refused until you accept it:
               `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))`.
-            - The default model takes 256 tokens at once. A longer text is embedded in windows, whose
-              vectors are averaged by their token counts; `sentence-transformers` cuts it instead, as
-              `long_text="truncate"` does.
-            - `pool` and `normalize` keep their defaults for every model; they are not read from another
-              model's card.
+            - A longer text is embedded in windows, whose vectors are averaged by their token counts;
+              `sentence-transformers` cuts it instead, as `long_text="truncate"` does.
             - Only the last layer is given.
             - A blank text has no vector.
 
@@ -12358,8 +12360,7 @@ class text:
 
         Outputs:
             embedding: A vector that places one text in the model's space: texts with similar meaning are
-                close. With the default model and params it is what `sentence-transformers` gives for a text
-                of up to 256 tokens.
+                close.
             tokens: One vector per token of the text, from the model's last layer, when `pool` is `none`.
 
         `senselab.describe("text.embeddings")` has every setting, with its default and range.

@@ -64,7 +64,6 @@ DEFAULTS = {
     "audio.scene_quality",
     "audio.turn_taking",
     "audio.vocal_affect",
-    "text.embeddings",
     "video.face_embeddings",
     "video.facial_affect",
     "video.track_people",

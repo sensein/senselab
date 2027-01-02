@@ -46,7 +46,7 @@ NAMES = {
     "text.classify": ["TwitterRoBERTaSentiment", "EmotionDistilRoBERTa"],
     "text.decide": ["Clef", "ClefFlash"],
     "text.dialogue_acts": ["Gemma4_31B"],
-    "text.embeddings": ["AllMiniLML6V2"],
+    "text.embeddings": ["GraniteEmbeddingSmallR2", "AllMiniLML6V2"],
     "text.judge_masking": ["Gemma4_31B", "Clef", "MuseGlimmer1_5"],
     "text.pii_spans": ["Gemma4_31B", "Clairic", "ClairicFlash"],
     "video.active_speaker": ["LRASD"],

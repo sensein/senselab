@@ -3,13 +3,13 @@
 from senselab_core.kernel.declare import backend
 
 from senselab.text.tasks.classify.transformers import SETTINGS_FILE
-from senselab.text.tasks.embeddings.transformers import MINILM_MODEL, WORKER_MODULE
+from senselab.text.tasks.embeddings.transformers import GRANITE_MODEL, MINILM_MODEL, WORKER_MODULE
 from senselab.transformers_host import TRANSFORMERS_HOST
 
 
 @backend(
     task="text.embeddings",
-    models=(MINILM_MODEL,),
+    models=(GRANITE_MODEL, MINILM_MODEL),
     worker=WORKER_MODULE,
     data_sources=(SETTINGS_FILE,),
     **TRANSFORMERS_HOST,

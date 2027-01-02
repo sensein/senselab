@@ -4,12 +4,14 @@
 `embedding@1.0` or `embedding-rows@1.0` wire form per item, or one typed fault, per item. Windows of one text are
 padded together in one forward pass, and pooling reads the attention mask, so padding takes no part in a mean.
 The longest window is the model's `max_seq_length` (`sentence_bert_config.json`) when its repository states one, else
-what its position embeddings and tokenizer take. `torch` and `transformers` load when the encoder is built.
+what its position embeddings and tokenizer take. A `pool` or `normalize` that is not given is the model's own, read
+from its `modules.json` and pooling `config.json` at the pinned commit. `torch` and `transformers` load when the
+encoder is built.
 """
 
 import hashlib
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,18 +38,45 @@ from senselab.transformers_classifier import load_classifier, parameter_bytes
 __all__ = ["State", "handle", "load", "state_bytes"]
 
 WORKER_MODULE = "senselab.text.tasks.embeddings.transformers"
+GRANITE_MODEL = "ibm-granite/granite-embedding-small-english-r2"
 MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 SENTENCE_SETTINGS = "sentence_bert_config.json"
 """The file of a sentence-transformers repository that holds the model's `max_seq_length`."""
+SENTENCE_MODULES = "modules.json"
+"""The file of a sentence-transformers repository that lists the model's modules."""
+POOLINGS = {"pooling_mode_mean_tokens": "mean", "pooling_mode_cls_token": "cls"}
+"""The pooling flags of a pooling module that this tool has, and the `pool` each is."""
 STUB_DIMENSION = 384
 BLANK = absent("too-short")
 """The output of a text with no characters to read."""
+
+
+def own_settings(stated: Callable[[str], Any]) -> tuple[str | None, bool | None]:
+    """Return the `pool` and `normalize` of a text vector that a repository states, None for what it does not.
+
+    `stated(filename)` is the parsed JSON of a file of the repository, or None when it has no such file. A repository
+    with a module other than its transformer, pooling and normalization states neither.
+    """
+    modules = stated(SENTENCE_MODULES)
+    if modules is None:
+        return None, None
+    paths = {str(m["type"]).rsplit(".", 1)[-1]: str(m.get("path", "")) for m in modules}
+    if "Pooling" not in paths or set(paths) - {"Transformer", "Pooling", "Normalize"}:
+        return None, None
+    config = stated(f"{paths['Pooling']}/config.json") or {}
+    mode = config.get("pooling_mode")
+    if mode is None:
+        on = [key for key, value in config.items() if key.startswith("pooling_mode_") and value]
+        mode = POOLINGS.get(on[0]) if len(on) == 1 else None
+    return mode if mode in POOLINGS.values() else None, "Normalize" in paths
 
 
 class StubModel:
     """The fake stack's model: one window per text, its hidden states derived from the text."""
 
     body_tokens: int | None = None
+    own_pool: str | None = "mean"
+    own_normalize: bool | None = True
 
     def windows(self, text: str, overlap: int) -> list[Window]:  # noqa: ARG002 - one window has no overlap
         """Return one window over all of `text`, a token per character."""
@@ -77,8 +106,13 @@ class Encoder:
         tokenizer: Any,  # noqa: ANN401 - as above
         device: str,
         max_seq_length: int | None = None,
+        own: tuple[str | None, bool | None] = (None, None),
     ) -> None:
-        """Put `model` on `device` in eval mode; a window holds at most `max_seq_length` tokens when one is given."""
+        """Put `model` on `device` in eval mode; a window holds at most `max_seq_length` tokens when one is given.
+
+        `own` is the `pool` and `normalize` the model's repository states, as `own_settings` reads them.
+        """
+        self.own_pool, self.own_normalize = own
         self.model = model.to(device).eval()
         self.tokenizer = tokenizer
         self.device = device
@@ -96,9 +130,14 @@ class Encoder:
         name, commit = str(model["id"]), str(model["identity"])
         loaded = AutoModel.from_pretrained(name, revision=commit, dtype=getattr(torch, dtype))
         check_module(loaded, dtype, name)
-        found = cached_file(name, SENTENCE_SETTINGS, revision=commit, _raise_exceptions_for_missing_entries=False)
-        longest = None if found is None else json.loads(Path(found).read_text("utf-8")).get("max_seq_length")
-        return cls(loaded, AutoTokenizer.from_pretrained(name, revision=commit), device, longest)
+
+        def stated(filename: str) -> Any:  # noqa: ANN401 - parsed JSON
+            found = cached_file(name, filename, revision=commit, _raise_exceptions_for_missing_entries=False)
+            return None if found is None else json.loads(Path(found).read_text("utf-8"))
+
+        longest = (stated(SENTENCE_SETTINGS) or {}).get("max_seq_length")
+        tokenizer = AutoTokenizer.from_pretrained(name, revision=commit)
+        return cls(loaded, tokenizer, device, longest, own_settings(stated))
 
     def windows(self, text: str, overlap: int) -> list[Window]:
         """Return the windows of `text`, as `token_windows`."""
@@ -197,19 +236,38 @@ def _outputs(state: State, text: Any, params: TextEmbeddingsParams) -> dict[str,
     }
 
 
+def _resolved(state: State, params: TextEmbeddingsParams) -> TextEmbeddingsParams:
+    """Return `params` with `pool` and `normalize` set, each the model's own when it was not given.
+
+    Raises:
+        ValueError: one was not given and the model states none this tool has.
+    """
+    pool = params.pool or state.model.own_pool
+    if pool is None:
+        raise ValueError(f"{state.space} states no pooling that text.embeddings has: give `pool` (mean, cls or none)")
+    normalize = params.normalize
+    if normalize is None:
+        normalize = False if pool == "none" else state.model.own_normalize
+    if normalize is None:
+        raise ValueError(f"{state.space} does not state whether its vectors are normalized: give `normalize`")
+    return params.model_copy(update={"pool": pool, "normalize": normalize})
+
+
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"embedding": ..., "tokens": ...}}` per item, or its typed fault.
 
     `params` holds the task's `pool`, `normalize`, `long_text` and `overlap_tokens` and the (empty) `backend_params`.
 
     Raises:
-        ValueError: on an unknown or invalid param, or an overlap that leaves a window of the model no new token.
+        ValueError: on an unknown or invalid param, an overlap that leaves a window of the model no new token, or a
+            `pool` or `normalize` that is not given and that the model does not state.
     """
     task = TextEmbeddingsParams.model_validate(
         {k: v for k, v in without_fault(params).items() if k != "backend_params"}
     )
     BackendParams.model_validate(params.get("backend_params", {}))
     check_overlap(task.overlap_tokens or 0, state.model.body_tokens)
+    task = _resolved(state, task)
     return per_item(
         items,
         injected(params),

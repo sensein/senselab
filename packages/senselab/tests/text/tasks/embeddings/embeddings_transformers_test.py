@@ -1,6 +1,7 @@
 """The `transformers` backend of `text.embeddings`: pooling, windows, faults, model loading and declaration."""
 
 import ast
+import json
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +75,16 @@ def _item(name: str, text: str) -> dict[str, Any]:
 
 
 def _encoder() -> tf.Encoder:
-    return tf.Encoder(tiny_model(), word_tokenizer(), "cpu")
+    return tf.Encoder(tiny_model(), word_tokenizer(), "cpu", own=("mean", True))
+
+
+MODULES = [
+    {"path": "", "type": "sentence_transformers.models.Transformer"},
+    {"path": "1_Pooling", "type": "sentence_transformers.models.Pooling"},
+]
+NORMALIZE = {"path": "2_Normalize", "type": "sentence_transformers.models.Normalize"}
+DENSE = {"path": "2_Dense", "type": "sentence_transformers.models.Dense"}
+CLS = {"pooling_mode_cls_token": True, "pooling_mode_mean_tokens": False}
 
 
 def _state() -> tf.State:
@@ -143,15 +153,50 @@ def test_pool_none_gives_one_vector_per_real_token() -> None:
 
 
 @pytest.mark.logic
-def test_normalize_follows_the_pooling_when_not_given() -> None:
-    """A text vector has length one and token vectors are the model's, unless `normalize` says otherwise."""
-    assert [TextEmbeddingsParams.model_validate({"pool": p}).normalize for p in ("mean", "cls", "none")] == [
-        True,
-        True,
-        False,
-    ]
-    assert numpy.isclose(numpy.linalg.norm(_vector(_run(_state(), words(5)))), 1.0)
-    assert not numpy.isclose(numpy.linalg.norm(_vector(_run(_state(), words(5), normalize=False))), 1.0)
+@pytest.mark.parametrize(
+    ("modules", "pooling", "own"),
+    [
+        (MODULES, CLS, ("cls", False)),
+        ([*MODULES, NORMALIZE], {"pooling_mode_mean_tokens": True}, ("mean", True)),
+        (MODULES, {"pooling_mode": "mean"}, ("mean", False)),
+        (MODULES, {"pooling_mode_max_tokens": True}, (None, False)),
+        (MODULES, {**CLS, "pooling_mode_mean_tokens": True}, (None, False)),
+        ([*MODULES, DENSE], CLS, (None, None)),
+        (None, None, (None, None)),
+    ],
+)
+def test_a_repository_states_its_pooling_and_normalization(
+    modules: Any,  # noqa: ANN401 - parsed JSON
+    pooling: Any,  # noqa: ANN401 - as above
+    own: tuple[str | None, bool | None],
+) -> None:
+    """The text vector's `pool` and `normalize` come from the modules and the pooling module's config."""
+    files = {"modules.json": modules, "1_Pooling/config.json": pooling}
+    assert tf.own_settings(files.get) == own
+
+
+@pytest.mark.logic
+def test_params_not_given_are_the_models_own_and_given_ones_win() -> None:
+    """A `cls` model without normalization gives its first token as it is, and token rows stay unnormalized."""
+    encoder = tf.Encoder(tiny_model(), word_tokenizer(), "cpu", own=("cls", False))
+    state, text = tf.State(encoder, "tiny:bert"), words(5)
+    [window] = encoder.windows(text, 2)
+    states, _ = encoder.hidden([window])
+    assert numpy.array_equal(_vector(_run(state, text)), states[0, 0])
+    assert numpy.isclose(numpy.linalg.norm(_vector(_run(state, text, normalize=True))), 1.0)
+    assert numpy.array_equal(_rows(_run(state, text, pool="none")), states[0])
+    assert not numpy.allclose(_vector(_run(state, text, pool="mean")), states[0, 0])
+
+
+@pytest.mark.logic
+def test_a_model_that_states_none_is_refused_until_given() -> None:
+    """Without the model's own `pool` or `normalize`, the call names what to give."""
+    state = tf.State(tf.Encoder(tiny_model(), word_tokenizer(), "cpu"), "tiny:bert")
+    with pytest.raises(ValueError, match="give `pool`"):
+        tf.handle(state, [_item("a", "w1")], {"overlap_tokens": 2})
+    with pytest.raises(ValueError, match="give `normalize`"):
+        tf.handle(state, [_item("a", "w1")], {"overlap_tokens": 2, "pool": "mean"})
+    assert _vector(_run(state, "w1", pool="mean", normalize=False)).shape == (HIDDEN,)
 
 
 @pytest.mark.logic
@@ -295,10 +340,12 @@ def test_the_model_and_tokenizer_load_at_the_commit(monkeypatch: pytest.MonkeyPa
         seen["tokenizer"] = (name, kw)
         return word_tokenizer()
 
+    files = {"sentence_bert_config.json": {"max_seq_length": 7}, "modules.json": MODULES, "1_Pooling/config.json": CLS}
+
     def settings(name: str, filename: str, **kw: Any) -> str:  # noqa: ANN401 - as above
-        seen["settings"] = (name, filename, kw["revision"])
-        held = tmp_path / filename
-        held.write_text('{"max_seq_length": 7}', "utf-8")
+        seen.setdefault("read", set()).add((name, filename, kw["revision"]))
+        held = tmp_path / filename.replace("/", "_")
+        held.write_text(json.dumps(files[filename]), "utf-8")
         return str(held)
 
     monkeypatch.setattr(transformers.utils.hub, "cached_file", settings)
@@ -310,7 +357,8 @@ def test_the_model_and_tokenizer_load_at_the_commit(monkeypatch: pytest.MonkeyPa
     assert seen["model"] == ("org/m", {"revision": commit, "dtype": torch.float32})
     assert seen["tokenizer"] == ("org/m", {"revision": commit})
     assert state.space == f"org/m@{commit}" and state.model.model.training is False
-    assert seen["settings"] == ("org/m", "sentence_bert_config.json", commit) and state.model.max_tokens == 7
+    assert seen["read"] == {("org/m", filename, commit) for filename in files}
+    assert (state.model.max_tokens, state.model.own_pool, state.model.own_normalize) == (7, "cls", False)
     assert tf.state_bytes(state) > 0 and tf.state_bytes(tf.load({"stub": True})) == 0
 
 
@@ -357,10 +405,10 @@ def test_the_worker_imports_no_sentence_transformers() -> None:
 
 @pytest.mark.contract
 def test_the_transformers_backend_is_declared_for_the_default_model_on_the_host() -> None:
-    """One host backend over the MiniLM model, batch invariant, in the `transformers` env."""
+    """One host backend over the two models, batch invariant, in the `transformers` env."""
     [spec] = REGISTRY.backends("text.embeddings")
     assert (spec.name, spec.env.kind, spec.worker) == ("transformers", "host", tf.WORKER_MODULE)
-    assert spec.models == (tf.MINILM_MODEL,) and spec.batch_invariant
+    assert spec.models == (tf.GRANITE_MODEL, tf.MINILM_MODEL) and spec.batch_invariant
     assert spec.precision == {"cuda": "float32/tf32-conv", "cpu": "float32"}
 
 

@@ -251,11 +251,9 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "embedding": Output(
-                measures="A vector that places one text in the model's space: texts with similar meaning are close. "
-                "With the default model and params it is what `sentence-transformers` gives for a text of up to 256 "
-                "tokens.",
-                units="None; of length 1 unless `normalize=False`. Compare two by cosine similarity, as "
-                "`audio.speaker_similarity` does.",
+                measures="A vector that places one text in the model's space: texts with similar meaning are close.",
+                units="None; of length 1 when the model or `normalize=True` says so, else as pooled. Compare two by "
+                "cosine similarity, as `audio.speaker_similarity` does.",
                 resolution="One vector per text.",
             ),
             "tokens": Output(
@@ -269,14 +267,15 @@ ABOUT: dict[str, About] = {
         use="Comparing, grouping or searching texts by meaning, and features for models of behaviour.",
         limits=(
             "Accuracy is not evaluated.",
-            "The default model, sentence-transformers/all-MiniLM-L6-v2, was trained for English sentences and short "
-            "paragraphs. Its card gives Apache-2.0 and names training data with non-commercial terms, so it is refused "
-            "until you accept it: "
+            "`pool` and `normalize`, when not given, are what the model's repository states, and a model that states "
+            "none that this tool has is refused until they are given.",
+            "The default model, ibm-granite/granite-embedding-small-english-r2, is for English. It pools the first "
+            "token, does not normalize, and takes 8192 tokens at once.",
+            "sentence-transformers/all-MiniLM-L6-v2 takes 256 tokens and normalizes its mean over the tokens. Its card "
+            "gives Apache-2.0 and names training data with non-commercial terms, so it is refused until you accept it: "
             '`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))`.',
-            "The default model takes 256 tokens at once. A longer text is embedded in windows, whose vectors are "
-            "averaged by their token counts; `sentence-transformers` cuts it instead, as "
-            '`long_text="truncate"` does.',
-            "`pool` and `normalize` keep their defaults for every model; they are not read from another model's card.",
+            "A longer text is embedded in windows, whose vectors are averaged by their token counts; "
+            '`sentence-transformers` cuts it instead, as `long_text="truncate"` does.',
             "Only the last layer is given.",
             "A blank text has no vector.",
         ),
