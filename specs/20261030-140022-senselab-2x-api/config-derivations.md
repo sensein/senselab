@@ -5911,4 +5911,4 @@ probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
 
 ### device_memory_bytes
 
-8 GiB, 8589934592 bytes: a bound set before a measurement, over the 1.8 GB weight file of `nvidia/gliner-PII` and one window of 384 tokens at a time. A card with less is refused at placement.
+2498 MiB, 2619342848 bytes: the most `nvidia-smi` showed on an A100 for `nvidia/gliner-PII` in float32 over texts of up to 5,600 tokens, read in windows of 384, one window at a time. A card with less is refused at placement.

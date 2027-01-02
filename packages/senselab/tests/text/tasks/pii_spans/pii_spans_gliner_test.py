@@ -18,6 +18,8 @@ from senselab_core.kernel.wire import from_wire_form
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.faults import ContentFault, InfrastructureFault
 
+import senselab as sl
+
 PROFILE = packaged_profile().model_dump(mode="json")
 NAMES = [c["name"] for c in PROFILE["categories"]]
 PARAMS: dict[str, Any] = {"profile": PROFILE, "family": None, "backend_params": {}}
@@ -257,6 +259,7 @@ def test_the_backend_is_isolated_on_a_gpu_and_places_every_module_it_imports() -
     """The worker runs in its own `gliner` env, and its sources are listed by full module name."""
     spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "gliner")
     assert (spec.version, spec.models, spec.devices) == ("1", (worker.MODEL_ID,), ("cuda", "cpu"))
+    assert sl.text.pii_spans.models.GLiNERPII.startswith(f"{worker.MODEL_ID}@")
     assert spec.env.kind == "isolated" and spec.env.name == "gliner"
     assert spec.precision == {"cuda": "float32", "cpu": "float32"} and spec.batch_invariant
     assert set(spec.worker_sources) == {

@@ -33,7 +33,7 @@ __all__ = [
     "load",
 ]
 
-MODEL_ID = "nvidia/gliner-pii"
+MODEL_ID = "nvidia/gliner-PII"
 WORKER_MODULE = "senselab.text.tasks.pii_spans.gliner"
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 

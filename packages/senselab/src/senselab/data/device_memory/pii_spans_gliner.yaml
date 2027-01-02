@@ -1,3 +1,4 @@
-# A bound for GLiNER PII on a GPU, before measurement.
+# The most device memory GLiNER PII held on an A100, in bytes (2498 MiB used); a card with less is refused at
+# placement.
 format: device-memory@1.0
-device_memory_bytes: 8589934592
+device_memory_bytes: 2619342848
