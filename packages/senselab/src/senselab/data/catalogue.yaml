@@ -515,6 +515,20 @@ entries:
     source: nvidia/gliner-PII README.md at bd23e8ef4425fd04e34c5204ab49ffaa706eae79 (license_name nvidia-open-model-license), and the NVIDIA Open Model License Agreement of 2025-10-24 at https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
     verified: {date: 2027-01-01, how: manual}
     gated: false
+- id: https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl
+  name: SpacyEnglishLarge
+  gives: names, places, and dates, beside the contact details and ID numbers that Presidio's patterns match
+  revision: 293e9547a655b25499198ab15a525b05b9407a75f10255e405e8c3854329ab63
+  tasks: [text.pii_spans]
+  backends: [presidio]
+  stacks: [presidio]
+  default_for: []
+  languages: [en]
+  license:
+    expression: MIT
+    source: LICENSE and meta.json inside en_core_web_lg-3.8.0-py3-none-any.whl (release en_core_web_lg-3.8.0 of explosion/spacy-models). It names its sources OntoNotes 5 (commercial, licensed by Explosion), the ClearNLP dependency conversion (cited, no code packaged), WordNet 3.0 (WordNet 3.0 License), and Explosion Vectors (CC0)
+    verified: {date: 2027-01-02, how: manual}
+    gated: false
 - id: https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
   name: SpacyEnglish
   gives: words of English text with their parts of speech and dependency relations, and sentence boundaries

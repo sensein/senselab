@@ -263,3 +263,11 @@ envs:
     - huggingface-hub>=1.0
     - torch>=2.8
     - numpy>=2.2.6
+  presidio:
+    python: '3.12'
+    exclude_newer: '2027-01-01T00:00:00Z'
+    requirements:
+    - presidio-analyzer>=2.2
+    - spacy==3.8.14
+    - huggingface-hub>=1.0
+    - numpy>=2.2.6

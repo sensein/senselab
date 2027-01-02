@@ -266,6 +266,7 @@ def test_the_backend_is_isolated_on_a_gpu_and_places_every_module_it_imports() -
         "senselab.text.tasks.pii_spans.gliner",
         "senselab.text.tasks.pii_spans.engine",
         "senselab.text.tasks.pii_spans.coverage",
+        "senselab.text.tasks.pii_spans.scanning",
         "senselab.item_faults",
     }
     assert spec.worker in spec.worker_sources

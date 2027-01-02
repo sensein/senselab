@@ -96,7 +96,8 @@ the first release: use WSL 2 there.
   `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4), and
   `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each
   text, in the space of the model that produced it.
-  `text.pii_patterns` marks private details of a fixed form, such as e-mail addresses, with no model; it finds no names.
+  `text.pii_spans` also runs Microsoft Presidio with spaCy on the CPU (`presidio`), which finds no organizations or
+  health conditions. `text.pii_patterns` marks private details of a fixed form, such as e-mail addresses, with no model; it finds no names.
   `audio.speech_probability` gives the
   probability of speech in each 32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (FRCRN, in the ClearVoice env, or SepFormer, in the SpeechBrain env), with the

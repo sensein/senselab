@@ -5926,3 +5926,11 @@ would hold a mask of 2 x 32768 x 32768 values before any hidden state. Models wi
 
 `google/embeddinggemma-2: 8192`: its card gives one context of 8192 tokens for every input, and no file of the
 repository states it (`text_config.max_position_embeddings` is 262144, the tokenizer sets no limit).
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (presidio, #756)
+
+### presidio
+
+`presidio-analyzer>=2.2` is 1.x's requirement. `spacy==3.8.14` is the version of the `spacy` env. The pipeline is not a
+requirement of the lock: it is the catalogue's wheel, fetched and checked by its sha256. It is `en_core_web_lg`, the one
+1.x used and the one Presidio's packaged configuration names. The env has no torch.

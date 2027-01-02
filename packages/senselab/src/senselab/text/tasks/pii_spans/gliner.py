@@ -11,12 +11,11 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, ResourceFault, classify
+from senselab_worker.faults import ContentFault
 from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_model
-from senselab.text.tasks.pii_spans.coverage import not_looked_for
-from senselab.text.tasks.pii_spans.engine import digit_runs, each_text, joined, located
+from senselab.text.tasks.pii_spans.scanning import StubScanner, scanned
 
 __all__ = [
     "LABELS",
@@ -184,18 +183,11 @@ class Gliner:
         return sorted((start, end, category, score) for (start, end, category), score in best.items())
 
 
-class _StubGliner:
-    """The fake stack's model: every digit run of the text as one `ID` span."""
-
-    def scan(self, text: str, categories: Sequence[str]) -> list[tuple[int, int, str, float]]:
-        return located([(run, "ID", 0.5) for run in digit_runs(text)], text, categories) if "ID" in categories else []
-
-
 @dataclass(frozen=True)
 class State:
     """A loaded backend: the model, a stub or the GLiNER model."""
 
-    model: Any  # noqa: ANN401 - a _StubGliner or a Gliner
+    model: Any  # noqa: ANN401 - a StubScanner or a Gliner
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -209,24 +201,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         ValueError: on a backend param (this backend takes none), a category outside the packaged profile's, or a
             profile with no category the labels mark.
     """
-    names = [c["name"] for c in params["profile"]["categories"]]
-    unsought = not_looked_for(names, COVERED, "gliner")
-
-    def spans_of(text: str, counts: dict[str, int]) -> list[tuple[int, int, str, float]]:
-        counts.update(unsought)
-        try:
-            found = state.model.scan(text, names)
-        except ContentFault:
-            raise
-        except (ValueError, TypeError, KeyError) as exc:  # its message may quote the text or the answer
-            raise ContentFault(f"the model's code failed on the text ({type(exc).__name__})") from None
-        except Exception as exc:  # noqa: BLE001 - every other message may quote them too
-            short = classify(exc) is FaultClass.RESOURCE
-            fault, said = (ResourceFault, "ran out of memory or time") if short else (InfrastructureFault, "failed")
-            raise fault(f"the model's code {said} on a text ({type(exc).__name__})") from None
-        return joined(found, names, counts)
-
-    return each_text(items, params, spans_of, "gliner")
+    return scanned(items, params, state.model, COVERED, "gliner")
 
 
 def load(init: dict[str, Any]) -> State:
@@ -237,5 +212,5 @@ def load(init: dict[str, Any]) -> State:
     """
     model = init_model(init, _INIT_KEYS, "gliner")
     if model is None:
-        return State(_StubGliner())
+        return State(StubScanner())
     return State(Gliner(model, str(init.get("device", "cpu")), str(init["dtype"])))

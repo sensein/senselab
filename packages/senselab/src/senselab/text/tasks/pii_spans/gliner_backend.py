@@ -25,6 +25,7 @@ MEMORY_FILE = "data/device_memory/pii_spans_gliner.yaml"
         WORKER_MODULE: str(_HERE / "gliner.py"),
         "senselab.text.tasks.pii_spans.engine": str(_HERE / "engine.py"),
         "senselab.text.tasks.pii_spans.coverage": str(_HERE / "coverage.py"),
+        "senselab.text.tasks.pii_spans.scanning": str(_HERE / "scanning.py"),
         "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
     },
     devices=("cuda", "cpu"),

@@ -74,6 +74,10 @@ SYNTAX_MODELS = (
     "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
     "stanfordnlp/stanza-en",
 )
+PRESIDIO_MODEL = (
+    "https://github.com/explosion/spacy-models/releases/download/"
+    "en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl"
+)
 SPEECH_PROBABILITY_MODEL = (
     "https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/"
     "src/silero_vad/data/silero_vad.onnx"
@@ -166,7 +170,7 @@ def test_packaged_catalogue_loads() -> None:
         + CLEF_MODELS
         + ALIGN_MODELS
         + ROLE_MODELS
-        + (ACTIVE_SPEAKER_MODEL, SPEECH_PROBABILITY_MODEL, "nvidia/gliner-PII")
+        + (ACTIVE_SPEAKER_MODEL, SPEECH_PROBABILITY_MODEL, "nvidia/gliner-PII", PRESIDIO_MODEL)
     )
     for task in ("audio.speech_to_text", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS

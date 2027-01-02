@@ -180,6 +180,8 @@ def test_the_models_made_for_english_say_so() -> None:
         "cardiffnlp/twitter-roberta-base-sentiment-latest",
         "drivendata/pasketti-phonetic",
         "drivendata/pasketti-word",
+        "https://github.com/explosion/spacy-models/releases/download/"
+        "en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl",
         "ibm-granite/granite-embedding-small-english-r2",
         "j-hartmann/emotion-english-distilroberta-base",
         "maai-kyoto/vap_en_kyoto",

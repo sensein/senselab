@@ -42,6 +42,15 @@ ABOUT: dict[str, About] = {
             "`gliner` refuses a `profile` with a category outside the packaged one's, or with none that it finds. It "
             "takes no guidance from it.",
             "The accuracy of the `gliner` backend is not evaluated.",
+            "The `presidio` backend finds no organizations or health conditions. It does not look for web addresses, "
+            "medical record, health plan, or account numbers, or ages as such. Names, places, and dates come from a "
+            "model trained on written English; the rest is matched by patterns, mostly for the United States. It "
+            "marks nationalities and religious or political groups as OTHER.",
+            "`presidio` finds bank account, driver license, and passport numbers only with words such as `passport` "
+            "near them, and not all of them then. It reads a text over 100,000 characters in overlapping windows.",
+            "`presidio` refuses a `profile` with a category outside the packaged one's, or with none that it finds. It "
+            "takes no guidance from it.",
+            "The accuracy of the `presidio` backend is not evaluated.",
             "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one "
             'character. To cut your own text by them, first use `unicodedata.normalize("NFC", text)`.',
         ),
@@ -56,6 +65,10 @@ ABOUT: dict[str, About] = {
             "gliner": (
                 "NVIDIA's GLiNER PII model (`nvidia/gliner-PII`), asked the HIPAA-18 labels of 1.x, on a CPU or an "
                 "NVIDIA GPU. Its license sets conditions on use, so a run refuses it until you accept it."
+            ),
+            "presidio": (
+                "Microsoft Presidio with spaCy's large English pipeline (`en_core_web_lg`), with the entity types of "
+                "1.x, on a CPU."
             ),
         },
     ),

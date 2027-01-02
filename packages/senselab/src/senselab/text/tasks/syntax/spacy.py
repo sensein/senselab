@@ -1,22 +1,17 @@
 """Worker of backend `spacy` of `text.syntax`: spaCy's small English pipeline, then the measures.
 
-`spacy` is imported only where the model is built, in `SpacyParser`. The model is the release wheel of
-`en_core_web_sm`, a file at a URL pinned by its sha256; its pipeline folder is unpacked and loaded, and nothing is
-installed or downloaded by spaCy. `load` takes `{"stub": True}` for the stub parser.
+`spacy` is imported only where the model is built. The model is the release wheel of `en_core_web_sm`, a file at a
+URL pinned by its sha256, loaded by `senselab.spacy_pipelines`. `load` takes `{"stub": True}` for the stub parser.
 """
 
-import tempfile
-import zipfile
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any, Final
 
 from senselab_worker.faults import ContentFault
-from senselab_worker.precision import check_precision
 
+from senselab.spacy_pipelines import load_pipeline
 from senselab.text.tasks.syntax.common import State, StubParser, answer
 from senselab.text.tasks.syntax.measures import ParsedToken
-from senselab.url_files import staged
 from senselab.url_weights import url_weights
 
 WORKER_MODULE = "senselab.text.tasks.syntax.spacy"
@@ -79,24 +74,8 @@ class SpacyParser:
             ValueError: the URL serves another content.
             PrecisionMismatch: a weight of the pipeline is not `dtype`.
         """
-        import spacy  # noqa: PLC0415 - loads when the model is built
-
-        wheel = staged(str(model["id"]), str(model["identity"]))
-        with tempfile.TemporaryDirectory(prefix="senselab-spacy-") as directory:
-            with zipfile.ZipFile(wheel) as archive:
-                members = [name for name in archive.namelist() if name.startswith(f"{PIPELINE_FOLDER}/")]
-                archive.extractall(directory, members)
-            self._nlp = spacy.load(Path(directory) / PIPELINE_FOLDER, exclude=list(UNUSED_COMPONENTS))
+        self._nlp = load_pipeline(model, PIPELINE_FOLDER, dtype, UNUSED_COMPONENTS)
         self._nlp.max_length = MAX_CHARACTERS
-        kinds = {
-            str(node.get_param(name).dtype)
-            for _, component in self._nlp.pipeline
-            if hasattr(component, "model") and hasattr(component.model, "walk")
-            for node in component.model.walk()
-            for name in node.param_names
-            if node.has_param(name)
-        }
-        check_precision(kinds, dtype, str(model["id"]))
 
     def parse(self, text: str) -> list[ParsedToken]:
         """Return the tokens of spaCy's parse of `text` but whitespace, with their sentence; none for a blank text."""

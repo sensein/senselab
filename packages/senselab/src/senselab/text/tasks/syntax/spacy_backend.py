@@ -31,6 +31,7 @@ _HERE = Path(__file__).parent
         "senselab.text.tasks.syntax.measures": str(_HERE / "measures.py"),
         "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
         "senselab.untimed": str(_HERE.parents[2] / "untimed.py"),
+        "senselab.spacy_pipelines": str(_HERE.parents[2] / "spacy_pipelines.py"),
         "senselab.url_files": str(_HERE.parents[2] / "url_files.py"),
         "senselab.url_weights": str(_HERE.parents[2] / "url_weights.py"),
     },

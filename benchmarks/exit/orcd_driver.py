@@ -359,6 +359,7 @@ ENV_IMPORTS = {
     "opencv-face": ("isolated", ["cv2", "av", "huggingface_hub"]),
     "opensmile": ("isolated", ["opensmile"]),
     "pii-spans": ("isolated", ["torch", "transformers"]),
+    "presidio": ("isolated", ["presidio_analyzer", "spacy", "tldextract", "huggingface_hub"]),
     "praat": ("isolated", ["parselmouth"]),
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
     "stanza": ("isolated", ["torch", "stanza"]),
