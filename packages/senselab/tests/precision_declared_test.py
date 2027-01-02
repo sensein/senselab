@@ -37,6 +37,7 @@ DECLARED = {
     "audio.vocal_affect/transformers": CONV,
     "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
     "audio.scene_quality/brouhaha": {"cuda": FULL, "cpu": FULL},
+    "audio.speech_probability/silero": {"cpu": FULL},
     "audio.turn_taking/maai": CONV,
     "audio.speaker_roles/whisper-child-adult": CONV,
     "audio.speaker_roles/vtc": CONV,

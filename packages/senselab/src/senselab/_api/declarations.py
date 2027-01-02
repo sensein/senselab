@@ -14,7 +14,7 @@ from senselab_core.kernel.results import (
     TextSpans,
     Transcript,
 )
-from senselab_core.kernel.signals import Audio, Text
+from senselab_core.kernel.signals import Audio, RegularSeries, Text
 
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE, PiiProfile, packaged_profile
 
@@ -335,6 +335,22 @@ class SceneQuality:
 
     inputs = {"audio": Audio}
     outputs = {"frames": Intervals}
+
+
+@task(name="audio.speech_probability", version="1", kind="transform", data_sources=_PROFILE)
+class SpeechProbability:
+    """The probability of speech in each chunk of mono 16 kHz audio, as a regularly sampled track.
+
+    `probability` is a `RegularSeries` with one channel, `speech_probability`, in unit `1`, on the input's clock.
+    Sample `k` is at `k` model chunks of the input, so the output's sampling rate is the model's step, in chunks per
+    second. Chunks partition the recording in order, the model carrying a state from chunk to chunk. A final chunk
+    shorter than one chunk is zero-padded to one chunk and gives one value. A recording shorter than one chunk gives
+    `probability` absent, of cause `too-short`. No span and no threshold are given: spans come from `signal.activity`
+    or `signal.spans`.
+    """
+
+    inputs = {"audio": Audio}
+    outputs = {"probability": RegularSeries}
 
 
 class PiiSpansParams(TaskParams):
