@@ -264,7 +264,7 @@ ABOUT: dict[str, About] = {
                 "position.",
             ),
         },
-        use="Comparing, grouping or searching texts by meaning, and features for models of behaviour.",
+        use="Comparing, grouping or searching texts by meaning, and features for models of behavior.",
         limits=(
             "Accuracy is not evaluated.",
             "`pool` and `normalize`, when not given, are what the model's repository states, and a model that states "
