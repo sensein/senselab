@@ -28,6 +28,7 @@ __all__ = [
     "SpeakerEnrollment",
     "SpeakerRoles",
     "SpeakerSimilarity",
+    "SpeechProbability",
     "SpeechToText",
     "TurnTaking",
     "TurnTakingEvents",
@@ -53,6 +54,7 @@ __all__ = [
     "speaker_enrollment",
     "speaker_roles",
     "speaker_similarity",
+    "speech_probability",
     "speech_to_text",
     "turn_taking",
     "turn_taking_events",
@@ -82,6 +84,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import _audio_speaker_enrollment as speaker_enrollment
     from senselab._api.generated import _audio_speaker_roles as speaker_roles
     from senselab._api.generated import _audio_speaker_similarity as speaker_similarity
+    from senselab._api.generated import _audio_speech_probability as speech_probability
     from senselab._api.generated import _audio_speech_to_text as speech_to_text
     from senselab._api.generated import _audio_turn_taking as turn_taking
     from senselab._api.generated import _audio_turn_taking_events as turn_taking_events
@@ -108,6 +111,7 @@ if TYPE_CHECKING:
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerRoles = _namespace.SpeakerRoles
     SpeakerSimilarity = _namespace.SpeakerSimilarity
+    SpeechProbability = _namespace.SpeechProbability
     SpeechToText = _namespace.SpeechToText
     TurnTaking = _namespace.TurnTaking
     TurnTakingEvents = _namespace.TurnTakingEvents

@@ -140,9 +140,10 @@ rows:
   status: renamed or merged
 - area: Voice activity
   1x: frame-level speech probabilities
-  tasks: []
-  status: not planned yet
-  note: audio.scene_quality gives a per-frame speech probability from Brouhaha.
+  tasks: [audio.speech_probability]
+  in_2x: Silero VAD, one value per 32 ms
+  status: renamed or merged
+  note: audio.scene_quality also gives a per-frame speech probability from Brouhaha.
 - area: Voice activity
   1x: qc_voice_activity_detection
   tasks: []

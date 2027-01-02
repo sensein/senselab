@@ -94,7 +94,8 @@ the first release: use WSL 2 there.
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env),
   `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4), and
-  `text.valence` reduces sentiment scores to one signed number per span. `audio.enhance` returns speech with its noise suppressed in the
+  `text.valence` reduces sentiment scores to one signed number per span. `audio.speech_probability` gives the
+  probability of speech in each 32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (FRCRN, in the ClearVoice env, or SepFormer, in the SpeechBrain env), with the
   residual when asked, and `audio.separate` gives the two voices of overlapping speech as two channels of one
   audio (MossFormer2_SS_16K, in the ClearVoice env); `audio.scene_quality` gives a row per model

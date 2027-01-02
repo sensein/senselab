@@ -62,6 +62,10 @@ QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
 CLAIRIC_MODELS = ("Cloudflare/clairic", "Cloudflare/clairic-flash")
 CLEF_MODELS = ("Cloudflare/clef", "Cloudflare/clef-flash")
 ROLE_MODELS = ("AlexXu811/whisper-child-adult", "coml/VTC-2")
+SPEECH_PROBABILITY_MODEL = (
+    "https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/"
+    "src/silero_vad/data/silero_vad.onnx"
+)
 ACTIVE_SPEAKER_MODEL = (
     "https://raw.githubusercontent.com/Junhua-Liao/LR-ASD/1b6dcd2d8fc2895683de6508ec6294ec47d388ca/"
     "weight/pretrain_AVA.model"
@@ -143,7 +147,7 @@ def test_packaged_catalogue_loads() -> None:
         + CLEF_MODELS
         + ALIGN_MODELS
         + ROLE_MODELS
-        + (ACTIVE_SPEAKER_MODEL,)
+        + (ACTIVE_SPEAKER_MODEL, SPEECH_PROBABILITY_MODEL)
     )
     for task in ("audio.speech_to_text", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
