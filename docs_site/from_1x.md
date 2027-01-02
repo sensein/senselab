@@ -52,8 +52,7 @@ are. It uses another detector, so the counts differ. The default of 2.x is Metri
 
 The default before it, MediaPipe's, is still there. In a portrait, 1.x took parts of a coat for faces, and MediaPipe did
 not. In a call with seven faces, 1.x counted 1 to 6 and MediaPipe 2 to 5: both miss small and tilted faces. YuNet counted
-5 to 7; it has to be allowed once, as its training data has non-commercial terms. Metrika's counts on these two files are
-not recorded.
+5 to 7. Metrika's counts on these two files are not recorded.
 
 ## Poses in a video
 

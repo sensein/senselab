@@ -13,6 +13,7 @@ from senselab_core.runtime.layers import packaged_file
 from senselab_core.runtime.license_gate import noncommercial_tools
 from senselab_core.runtime.licenses import NON_COMMERCIAL, allow_line, license_class
 from senselab_core.runtime.profiles import packaged_profiles
+from senselab_core.runtime.training_data import training_text
 
 from senselab._api.default_models import RULE, default_model
 from senselab._api.packaged import CATALOGUE
@@ -41,6 +42,11 @@ def table(header: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
     return "\n".join([f"| {' | '.join(header)} |", f"|{'---|' * len(header)}", *body])
 
 
+def linked(text: str) -> str:
+    """Return `text` with each address in it as a markdown link."""
+    return re.sub(r"https?://[^\s),;]+", r"<\g<0>>", text)
+
+
 def fold(title: str, body: str) -> str:
     """Return `body`, markdown, under a line that opens it."""
     return f'<details markdown="1">\n<summary>{title}</summary>\n\n{body}\n\n</details>'
@@ -62,9 +68,10 @@ def models_page(catalogue: Catalogue | None = None) -> str:
             ", ".join(e.tasks),
             ", ".join([*e.backends, *(f"{b} (companion)" for b in companion_of.get(e.id, ()))]),
             ", ".join(e.default_for) or "-",
-            "; ".join(filter(None, (e.license.expression, e.unclear))),
+            e.license.expression,
+            linked(training_text(e.training_data)),
             e.license.commercial_use,
-            f"no: {kind}" if (kind := license_class(e.license, e.unclear)) else "yes",
+            f"no: {kind}" if (kind := license_class(e.license)) else "yes",
             e.license.copyleft,
             "yes" if e.license.gated else "no",
         )
@@ -78,6 +85,7 @@ def models_page(catalogue: Catalogue | None = None) -> str:
         "Backends",
         "Default for",
         "License",
+        "Training data",
         "Commercial use",
         "Runs by default",
     ]
@@ -86,8 +94,9 @@ def models_page(catalogue: Catalogue | None = None) -> str:
 
 The packaged catalogue. A model is a catalogue entry, data and not code: a hub id, a URL or a file of a package, the
 commit or sha256 its weights are loaded at, the tasks and backends that serve it, and its license record. Every load
-passes the commit or checks the sha256. Check a model's terms before using it on clinical or commercial work; a gated
-model needs its terms accepted on the hub.
+passes the commit or checks the sha256. What is known of the data a model was trained on stands beside its license; it
+keeps no model from running ([Licenses](../../../concepts.html#licenses)). Check a model's terms before using it on
+clinical or commercial work; a gated model needs its terms accepted on the hub.
 
 {table(header, rows)}
 
@@ -132,9 +141,9 @@ def refused_table(entries: Sequence[CatalogueEntry], companion_of: Mapping[str, 
     """Return the models of `entries` and the backends a run refuses by default, with why and the line to allow each."""
     rows = []
     for e in entries:
-        if kind := license_class(e.license, e.unclear):
+        if kind := license_class(e.license):
             used = [*(f"{t}/{b}" for t in e.tasks for b in e.backends), *companion_of.get(e.id, ())]
-            why = f"{e.license.expression}; {e.unclear or e.license.source}"
+            why = f"{e.license.expression}; {e.license.source}"
             rows.append((f"`{e.id}`", ", ".join(used), kind, why, f"`{allow_line({e.id})}`"))
     for backend in (b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)):
         tools = noncommercial_tools(backend)

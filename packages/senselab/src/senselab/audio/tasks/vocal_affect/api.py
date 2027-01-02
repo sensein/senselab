@@ -65,10 +65,8 @@ class VocalAffect:
     than `min_length_s` (1 second unless set) or than 25 milliseconds, or whose samples are all equal, has missing
     values (NaN).
 
-    The default model is refused until you allow it: its card gives MIT, but it was trained on MSP-Podcast, whose
-    academic agreement allows non-commercial research only. To allow it:
-    `allowed = {"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"}`, then
-    `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.
+    The card of the default model gives MIT. It was trained on MSP-Podcast, whose academic agreement allows
+    non-commercial research only.
 
     It does not look for a voice: noise or music gets numbers too. The numbers describe how a voice was heard by
     raters of other recordings; they do not measure what a person feels.

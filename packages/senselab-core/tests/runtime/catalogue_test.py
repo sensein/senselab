@@ -1,6 +1,5 @@
 """The runtime catalogue and the SPDX-derived license records, over a toy catalogue."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -38,7 +37,7 @@ def _entry(id: str = "org/m", revision: str = SHA, license: str = "{expression: 
 
 
 def _text(*entries: str) -> str:
-    return "format: catalogue@2.0\nentries:\n" + "".join(entries)
+    return "format: catalogue@3.0\nentries:\n" + "".join(entries)
 
 
 @pytest.mark.logic
@@ -109,28 +108,24 @@ def test_catalogue_refuses_ref_revision(revision: str) -> None:
 
 @pytest.mark.logic
 def test_why_a_model_is_the_default_is_said_for_a_task_it_is_the_default_of() -> None:
-    """A reason for another task is refused, and so is one in a format that has no reasons."""
+    """A reason for another task is refused."""
     more = "{model: a/b, measured: '9 against 8', source: 'https://x'}"
     why = f"why_default: {{t: {{why: It is the only one., more_accurate: {more}}}}}"
-    text = _text(_entry("org/a", extra=f"default_for: [t]\n    {why}")).replace("@2.0", "@2.7")
+    text = _text(_entry("org/a", extra=f"default_for: [t]\n    {why}"))
     said = Catalogue.load(text).default("t").why_default["t"]
     assert said.why == "It is the only one." and said.more_accurate is not None and said.more_accurate.model == "a/b"
     with pytest.raises(ValidationError, match="not the default for"):
         Catalogue.load(text.replace("default_for: [t]", "default_for: []"))
-    with pytest.raises(ValidationError, match="catalogue@2.7"):
-        Catalogue.load(text.replace("@2.7", "@2.6"))
 
 
 @pytest.mark.logic
 def test_a_short_name_is_a_python_name_that_one_model_of_a_task_has() -> None:
-    """Two models of different tasks may share one; a word of Python, a space, and an older format are refused."""
-    text = _text(_entry("org/a", extra="name: Small"), _entry("org/b", extra="name: Large")).replace("@2.0", "@2.8")
+    """Two models of different tasks may share one; a word of Python and a space are refused."""
+    text = _text(_entry("org/a", extra="name: Small"), _entry("org/b", extra="name: Large"))
     assert [e.name for e in Catalogue.load(text).entries] == ["Small", "Large"]
     for bad in ("Small", "class", "A B", "_a", "1a", "''"):
         with pytest.raises(ValidationError):
             Catalogue.load(text.replace("Large", bad))
-    with pytest.raises(ValidationError, match="catalogue@2.8"):
-        Catalogue.load(text.replace("@2.8", "@2.7"))
 
 
 @pytest.mark.logic
@@ -162,8 +157,8 @@ def test_catalogue_lookup_defaults_and_sources(tmp_path: Path) -> None:
         _text(_entry(extra="default_for: [other]")),
         _text(_entry(license="{expression: GPL-3.0-only, copyleft: none}")),
         _text(_entry(extra="resources: {a100: {}}")),
-        "format: catalogue@3.0\nentries: []\n",
-        "format: catalogue@2.0\nentries:\n  - id: org/m\n",
+        "format: catalogue@4.0\nentries: []\n",
+        "format: catalogue@3.0\nentries:\n  - id: org/m\n",
     ],
     ids=["repeat", "two-defaults", "default-not-in-tasks", "contradicting-flag", "resources", "major", "incomplete"],
 )
@@ -234,10 +229,11 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 
 
 @pytest.mark.logic
-def test_catalogue1_refused_as_retired() -> None:
-    """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.8"):
-        Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
+@pytest.mark.parametrize(("version", "extra"), [("1.0", "resources: {}"), ("2.8", "unclear: because")])
+def test_an_older_catalogue_is_refused_as_retired(version: str, extra: str) -> None:
+    """It is refused with what to write in its place, never read as corrupt."""
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@3.0.*training_data"):
+        Catalogue.load(_text(_entry(extra=extra)).replace("catalogue@3.0", f"catalogue@{version}"))
 
 
 RUN = {
@@ -266,8 +262,8 @@ def test_batch_evidence_is_a_passing_run_at_a_commit() -> None:
 INPUT = "{audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}}"
 
 
-def _with_input(body: str, fmt: str = "catalogue@2.2") -> str:
-    return _text(_entry(extra=f"input: {body}")).replace("catalogue@2.0", fmt)
+def _with_input(body: str) -> str:
+    return _text(_entry(extra=f"input: {body}"))
 
 
 @pytest.mark.logic
@@ -300,23 +296,6 @@ def test_an_input_that_states_nothing_or_a_wrong_type_is_refused(body: str, matc
     """An input names at least one target, each typed as the task's param and sourced."""
     with pytest.raises(ValueError, match=match):
         Catalogue.load(_with_input(body))
-
-
-@pytest.mark.logic
-def test_an_input_is_a_catalogue_2_2_field() -> None:
-    """A document that declares an older format and carries an `input` is refused."""
-    assert Catalogue.load(_with_input(INPUT))
-    with pytest.raises(ValueError, match="catalogue@2.2"):
-        Catalogue.load(_with_input(INPUT, "catalogue@2.1"))
-
-
-@pytest.mark.logic
-def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
-    """A catalogue is written as `catalogue@2.8`; a `catalogue@2.0` document carrying evidence is refused."""
-    assert Catalogue(entries=()).format == "catalogue@2.8"
-    assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
-    with pytest.raises(ValueError, match="catalogue@2.1"):
-        Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
 
 
 @pytest.mark.logic
@@ -354,12 +333,10 @@ def test_an_entry_of_a_url_is_pinned_by_the_digest_of_what_it_serves() -> None:
 @pytest.mark.logic
 def test_an_entry_names_the_languages_its_model_was_made_for() -> None:
     """Each is an ISO 639 code, held by its two letters; none is stated unless the card names them."""
-    text = _text(_entry(extra="languages: [eng, yue]")).replace("catalogue@2.0", "catalogue@2.6")
+    text = _text(_entry(extra="languages: [eng, yue]"))
     assert (
         Catalogue.load(text).entries[0].languages == ("en", "yue")
         and Catalogue.load(_text(_entry())).entries[0].languages == ()
     )
     with pytest.raises(ValueError, match="languages"):
         Catalogue.load(text.replace("eng", "Klingon"))
-    with pytest.raises(ValueError, match="catalogue@2.6"):
-        Catalogue.load(text.replace("catalogue@2.6", "catalogue@2.5"))

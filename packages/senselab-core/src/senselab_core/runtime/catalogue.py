@@ -1,4 +1,4 @@
-"""The runtime catalogue: the models a task can name, each pinned by identity and carrying its license (`catalogue@2`).
+"""The runtime catalogue: the models a task can name, each pinned by identity and carrying its license (`catalogue@3`).
 
 An entry is `{id, revision, tasks, backends, stacks, license, default_for}`, and may hold `max_input` (the longest
 audio it takes), `files` (the sha256 of files its revision holds, which a loader checks) and `precision` (that of a
@@ -25,7 +25,6 @@ from senselab_core.kernel.formats import (
     Formatted,
     FormatVerdict,
     check,
-    later_minor,
 )
 from senselab_core.kernel.identity import ModelRef, ModelSource, ResolvedModel
 from senselab_core.kernel.languages import LanguageCode
@@ -33,6 +32,7 @@ from senselab_core.kernel.license import License
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.licenses import license_record
+from senselab_core.runtime.training_data import TrainingData
 
 _FLAGS = ("commercial_use", "copyleft", "attribution")
 
@@ -40,24 +40,6 @@ _FLAGS = ("commercial_use", "copyleft", "attribution")
 def backend_params_digest(params: BaseModel) -> str:
     """Return the digest of a backend's params as a pool call sends them (`model_dump(mode="json")`)."""
     return value_digest("backend-params", params.model_dump(mode="json"))
-
-
-BATCH_INVARIANCE_FORMAT = "catalogue@2.1"
-"""The catalogue format that added `batch_invariance`."""
-INPUT_FORMAT = "catalogue@2.2"
-"""The catalogue format that added an entry's `input`."""
-PRECISION_FORMAT = "catalogue@2.3"
-"""The catalogue format that added an entry's `precision`."""
-UNCLEAR_FORMAT = "catalogue@2.4"
-"""The catalogue format that added an entry's `unclear`."""
-UNUSED_FORMAT = "catalogue@2.5"
-"""The catalogue format that added an entry's `unused`."""
-LANGUAGES_FORMAT = "catalogue@2.6"
-"""The catalogue format that added an entry's `languages`."""
-WHY_DEFAULT_FORMAT = "catalogue@2.7"
-"""The catalogue format that added an entry's `why_default`."""
-NAME_FORMAT = "catalogue@2.8"
-"""The catalogue format that added an entry's `name` and `gives`."""
 
 
 class UnknownModel(KeyError):
@@ -71,7 +53,7 @@ class CatalogueFormatRetired(ValueError, Refused):
         """Name the declared format."""
         super().__init__(
             f"the catalogue declares the retired format {found}; it is not read. Rewrite it as {CATALOGUE_FORMAT}:"
-            " drop each entry's inline resources"
+            " an entry says in training_data what it was trained on, in place of unclear, and holds no resources"
         )
         self.found = found
 
@@ -195,13 +177,13 @@ class CatalogueEntry(Frozen):
     """One model: its id, pinned identity, the tasks, backends and stacks that serve it, and its license.
 
     The `id` is a hub id, a URL or a file of a package (`ModelRef`). The `revision` of a hub id is a commit or a digest
-    of the weights; that of the others is the sha256 of the file. `unclear` says why the terms of a model are unclear
-    although its license is known. `unused` holds the patterns (`fnmatch`) of the files of a hub id's revision that no
-    backend reads, which a fetch leaves out. `languages` holds the ISO 639 codes of the languages a model was made for;
-    one that states none takes those of its backend. `why_default` says why it is the default of a
-    task of `default_for`. `name` is the short name people write for it in code, a Python name that no other model of
-    its tasks has and that stays when the revision moves. `gives` says in a few words what it gives,
-    or what it gives in each of its tasks.
+    of the weights; that of the others is the sha256 of the file. `training_data` says what is known of the data it was
+    trained on, `unknown` when left out; it refuses no model. `unused` holds the patterns (`fnmatch`) of the files of a
+    hub id's revision that no backend reads, which a fetch leaves out. `languages` holds the ISO 639 codes of the
+    languages a model was made for; one that states none takes those of its backend. `why_default` says why it is the
+    default of a task of `default_for`. `name` is the short name people write for it in code, a Python name that no
+    other model of its tasks has and that stays when the revision moves. `gives` says in a few words what it gives, or
+    what it gives in each of its tasks.
     """
 
     id: NonEmptyStr
@@ -217,7 +199,7 @@ class CatalogueEntry(Frozen):
     max_input: MaxInput | None = None
     input: ModelInput | None = None
     precision: ModelPrecision | None = None
-    unclear: NonEmptyStr | None = None
+    training_data: TrainingData | None = None
     unused: tuple[NonEmptyStr, ...] = ()
     languages: tuple[LanguageCode, ...] = ()
     files: Annotated[Mapping[NonEmptyStr, str], AfterValidator(_digests)] = FrozenMapping({})
@@ -287,7 +269,7 @@ class BatchEvidence(Frozen):
 
 
 class Catalogue(Formatted):
-    """The entries in file order, and the passing batch-invariance runs (`catalogue@2.1`)."""
+    """The entries in file order, and the passing batch-invariance runs."""
 
     format: FormatTag = CATALOGUE_FORMAT
     entries: tuple[CatalogueEntry, ...]
@@ -303,20 +285,6 @@ class Catalogue(Formatted):
             raise ValueError(
                 f"a task has two catalogue defaults: {sorted({t for t in defaults if defaults.count(t) > 1})}"
             )
-        if self.batch_invariance and later_minor(self.format, BATCH_INVARIANCE_FORMAT):
-            raise ValueError(f"batch_invariance is a {BATCH_INVARIANCE_FORMAT} field; declare that format")
-        if any(e.input for e in self.entries) and later_minor(self.format, INPUT_FORMAT):
-            raise ValueError(f"an entry's input is a {INPUT_FORMAT} field; declare that format")
-        if any(e.precision for e in self.entries) and later_minor(self.format, PRECISION_FORMAT):
-            raise ValueError(f"an entry's precision is a {PRECISION_FORMAT} field; declare that format")
-        if any(e.unclear for e in self.entries) and later_minor(self.format, UNCLEAR_FORMAT):
-            raise ValueError(f"an entry's unclear is a {UNCLEAR_FORMAT} field; declare that format")
-        if any(e.unused for e in self.entries) and later_minor(self.format, UNUSED_FORMAT):
-            raise ValueError(f"an entry's unused is a {UNUSED_FORMAT} field; declare that format")
-        if any(e.languages for e in self.entries) and later_minor(self.format, LANGUAGES_FORMAT):
-            raise ValueError(f"an entry's languages is a {LANGUAGES_FORMAT} field; declare that format")
-        if any(e.why_default for e in self.entries) and later_minor(self.format, WHY_DEFAULT_FORMAT):
-            raise ValueError(f"an entry's why_default is a {WHY_DEFAULT_FORMAT} field; declare that format")
         return self
 
     @model_validator(mode="after")
@@ -324,8 +292,6 @@ class Catalogue(Formatted):
         named = [(t, e.name) for e in self.entries if e.name for t in e.tasks]
         if len(set(named)) != len(named):
             raise ValueError(f"two models of a task have one name: {sorted({n for n in named if named.count(n) > 1})}")
-        if any(e.name or e.gives for e in self.entries) and later_minor(self.format, NAME_FORMAT):
-            raise ValueError(f"an entry's name and gives are {NAME_FORMAT} fields; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured
@@ -398,10 +364,10 @@ class Catalogue(Formatted):
         except UnknownModel:
             return None
 
-    def unclear(self, model: ResolvedModel) -> str | None:
-        """Return why the terms of `model` at its identity are unclear although its license is known, else None."""
-        found = (e.unclear for e in self.entries if (e.id, e.revision) == (model.ref.id, model.identity))
-        return next(found, None)
+    def training_data_of(self, model: ResolvedModel) -> TrainingData | None:
+        """Return what is known of the training data of `model` at its identity, None when no entry says."""
+        entry = self.entry_of(model)
+        return None if entry is None else entry.training_data
 
     def unused_files(self, model_id: str, revision: str) -> tuple[str, ...]:
         """Return the patterns of the files of `model_id` at `revision` that no backend reads."""

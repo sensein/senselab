@@ -136,9 +136,9 @@ RETIRED_EXECUTION_PROFILE_FORMATS = frozenset(
 )
 """Execution-profile formats 2.x no longer reads, as `<name>@<major>`."""
 
-CATALOGUE_FORMAT = "catalogue@2.8"
+CATALOGUE_FORMAT = "catalogue@3.0"
 """The format of a model catalogue."""
-RETIRED_CATALOGUE_FORMATS = frozenset({"catalogue@1"})
+RETIRED_CATALOGUE_FORMATS = frozenset({"catalogue@1", "catalogue@2"})
 """Catalogue formats 2.x no longer reads, as `<name>@<major>`."""
 
 MEASURES_LAYOUT_TAG = "measures@1"

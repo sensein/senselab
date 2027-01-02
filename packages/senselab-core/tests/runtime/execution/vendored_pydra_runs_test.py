@@ -101,7 +101,7 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     previous = use_packaged(
         Packaged(
-            Catalogue.load("format: catalogue@2.0\nentries: []\n"),
+            Catalogue.load("format: catalogue@3.0\nentries: []\n"),
             _this_interpreter,
             REGISTRY,
             lambda _: {"pkg": _license()},

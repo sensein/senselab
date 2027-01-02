@@ -178,7 +178,7 @@ def _entry(  # noqa: PLR0913 - what a catalogue entry says
 
 def _catalogue(site: Site, unused: str = '["original/*"]', gated: str = "false") -> Catalogue:
     return Catalogue.load(
-        "format: catalogue@2.5\nentries:\n"
+        "format: catalogue@3.0\nentries:\n"
         + _entry("org/main", COMMIT, tasks=f"[{TASK.name}]", more=f", unused: {unused}", gated=gated)
         + _entry("org/aligner", COMMIT, "CC-BY-NC-4.0")
         + _entry(f"{site.url}/encoder.pt", DIGEST)
@@ -724,10 +724,8 @@ def test_an_item_that_cannot_be_read_says_what_to_write(
     assert said in capsys.readouterr().err and not site.asked
 
 
-def test_the_files_left_out_are_a_catalogue_2_5_field(site: Site) -> None:
-    """A document of an older format that carries it is refused."""
+def test_the_files_left_out_are_those_of_the_revision(site: Site) -> None:
+    """Another revision of the model leaves out none."""
     text = "entries:\n" + _entry("org/main", COMMIT, more=", unused: ['*.bin']")
-    assert Catalogue.load("format: catalogue@2.5\n" + text).unused_files("org/main", COMMIT) == ("*.bin",)
+    assert Catalogue.load("format: catalogue@3.0\n" + text).unused_files("org/main", COMMIT) == ("*.bin",)
     assert not _catalogue(site).unused_files("org/main", "b" * 40)
-    with pytest.raises(ValueError, match="catalogue@2.5"):
-        Catalogue.load("format: catalogue@2.4\n" + text)

@@ -195,12 +195,16 @@ def test_the_table_is_one_and_says_what_a_user_chooses_by() -> None:
     assert shown == repr(sl.video.BodyPose.models) == str(listed) == repr(listed)
     [movenet] = [line for line in shown.splitlines() if line.startswith("MoveNet ")]
     [rtmw] = [line for line in shown.splitlines() if line.startswith("RTMW ")]
-    assert re.search(r"yes +Apache-2.0 +no +not used", movenet) and "*" in rtmw and "*" not in movenet
+    assert re.search(r"yes +Apache-2.0 +partly known +no +not used", movenet)
+    assert re.search(r"RTMW +Apache-2.0 +restricted +no +not used", rtmw)
     chosen = default_model("video.body_pose", REGISTRY.backends("video.body_pose"), CATALOGUE)
     flat = " ".join(shown.split())
     assert chosen is not None and RULE in flat and chosen.said.why in flat
-    assert 'accept={"Tau-J/RTMPose"}' in flat
-    assert max(map(len, shown.splitlines())) <= 120 or "accept=" in max(shown.splitlines(), key=len)
+    assert "accept=" not in flat
+    refused = str(sl.audio.diarize.models)
+    assert re.search(r"^SortformerV1 .*\*", refused, re.M) and 'accept={"nvidia/diar_sortformer_4spk-v1"}' in refused
+    for lines in (shown.splitlines(), refused.splitlines()):
+        assert max(len(line) for line in lines if "accept=" not in line and "https://" not in line) <= 120
 
 
 @pytest.mark.contract

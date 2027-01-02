@@ -94,7 +94,7 @@ def packaged(found: Registry, cache: Path, catalogue: Catalogue | None = None) -
     previous_cache = os.environ.get("SENSELAB_CACHE")
     os.environ["SENSELAB_CACHE"] = str(cache)
     mit = license_record("MIT", source="lock", verified={"date": "2026-11-06", "how": "pep639"}, gated=False)
-    catalogue = catalogue or Catalogue.load("format: catalogue@2.0\nentries: []\n")
+    catalogue = catalogue or Catalogue.load("format: catalogue@3.0\nentries: []\n")
     previous = use_packaged(Packaged(catalogue, host_env, found, lambda _: {"p": mit}))
     try:
         yield

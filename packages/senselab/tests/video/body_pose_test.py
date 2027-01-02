@@ -13,7 +13,6 @@ import senselab.video.tasks.body_pose.mediapipe_backend
 import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend  # noqa: F401 - these declare the backends
 from huggingface_hub import constants
-from senselab._api.call import ApiError
 from senselab._api.describe import describe
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
@@ -209,7 +208,7 @@ def test_a_share_of_the_square_is_a_place_in_the_picture() -> None:
 def test_the_model_of_a_call_that_names_none_is_movenet() -> None:
     """Google's file, pinned by its digest; its license is not refused."""
     entry = CATALOGUE.default("video.body_pose")
-    assert entry.backends == ("movenet",) and license_class(entry.license, entry.unclear) is None
+    assert entry.backends == ("movenet",) and license_class(entry.license) is None
     assert entry.id == movenet_backend.MODEL_ID and entry.ref.source == "url" and len(entry.revision) == 64
 
 
@@ -329,15 +328,14 @@ def test_a_worker_answers_with_the_rows_and_a_note(video: dict[str, Any], worker
 
 
 @logic
-def test_rtmw_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> None:
-    """It was trained on labels for non-commercial use."""
+def test_rtmw_is_planned_without_permission_for_the_labels_it_was_trained_on(tmp_path: Path) -> None:
+    """The plan names it once, with what is known of its training data."""
     clip = synth_video(tmp_path / "one.avi", frames=2)
     rows = from_wire_form(_rows(dict(wire_form(clip)), [(0, 1)], [[1, 1, 4, 4]]))
     assert isinstance(rows, Intervals)
-    with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
-        sl.video.body_pose(clip, rows, model=f"{rtmw.MODEL_ID}@{'0' * 40}")
-    assert refused.value.envelope.code == "license_refused"
-    assert 'accept={"Tau-J/RTMPose"}' in str(refused.value).splitlines()[-1]
+    call = sl.video.BodyPose(sl.video.body_pose.models.RTMW).call(clip, rows)
+    planned = sl.plan(call, config=sl.RunConfig())
+    assert not planned.refusals and planned.training_text.count(f"restricted for {rtmw.MODEL_ID}") == 1
 
 
 @pytest.mark.contract

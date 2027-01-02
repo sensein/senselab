@@ -34,26 +34,15 @@ NON_COMMERCIAL = {
     "coml/VTC-2",
 }
 ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
-EMOTIEFF = (
-    "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/"
-    "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx"
-)
 UNKNOWN = {
-    "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
-    "Tau-J/RTMPose",
     "akhaliq/RetinaFace-R50",
     "j-hartmann/emotion-english-distilroberta-base",
     "pyannote/brouhaha",
     ENCODER,
-    EMOTIEFF,
     "drivendata/pasketti-word",
     "drivendata/pasketti-phonetic",
     "facebook/sam3",
-    "opencv/face_detection_yunet",
-    "opencv/face_recognition_sface",
     "py-feat/retinaface_r34",
-    "speechbrain/sepformer-wham16k-enhancement",
-    "superb/wav2vec2-base-superb-er",
 }
 REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [
     (name, "unknown") for name in sorted(UNKNOWN)
@@ -61,8 +50,6 @@ REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [
 DEFAULTS = {
     "audio.scene_quality",
     "audio.turn_taking",
-    "audio.vocal_affect",
-    "video.face_embeddings",
     "video.facial_affect",
     "video.track_people",
 }
@@ -99,8 +86,8 @@ def _recording(tmp_path: Path) -> LayoutDataset:
 
 
 def test_the_packaged_models_refused_by_default_are_these() -> None:
-    """Every other model of the catalogue runs."""
-    classes = {e.id: license_class(e.license, e.unclear) for e in CATALOGUE.entries}
+    """Every other model of the catalogue runs, whatever it was trained on."""
+    classes = {e.id: license_class(e.license) for e in CATALOGUE.entries}
     assert {name: kind for name, kind in classes.items() if kind} == dict(REFUSED)
 
 
@@ -118,25 +105,15 @@ def test_each_is_refused_until_its_name_its_class_or_all_is_accepted(name: str, 
     assert name in _refused(_policy(other), backend, model)
 
 
-def test_a_known_license_with_unclear_terms_is_shown_as_it_is() -> None:
-    """The license stays what the publisher states; the reason names the training data."""
-    for name, data in (
-        ("speechbrain/sepformer-wham16k-enhancement", "WHAM!"),
-        ("superb/wav2vec2-base-superb-er", "IEMOCAP"),
-    ):
-        why = _refused(LicensePolicy(), *_use_of(name))[name]
-        assert "license Apache-2.0; its card names the training data" in why and data in why
-
-
 def test_a_license_with_conditions_on_use_says_so_in_the_class_of_the_unclear_ones() -> None:
     """The SAM License allows commercial use and sets conditions on use, as OpenRAIL does."""
     for name in ("facebook/sam3", "pyannote/brouhaha"):
         entry = _entry(name)
         why = _refused(LicensePolicy(), *_use_of(name))[name]
-        assert license_class(entry.license, entry.unclear) == "unknown"
+        assert license_class(entry.license) == "unknown"
         assert f"has conditions on use: license {entry.license.expression}; " in why and "unclear" not in why
     sam = _entry("facebook/sam3")
-    assert sam.unclear is None and sam.license.commercial_use == "yes"
+    assert sam.license.commercial_use == "yes"
 
 
 def test_the_terms_vtc_takes_from_its_base_are_read_before_it_is_downloaded() -> None:
@@ -289,7 +266,7 @@ def test_the_tasks_whose_default_model_is_refused() -> None:
 def test_a_refused_run_writes_no_file_but_the_header_in_a_chosen_store(tmp_path: Path) -> None:
     """Planning lays the store out; neither `sl.run` nor the plan's own run writes more than that."""
     store = tmp_path / "chosen"
-    refused = sl.audio.Enhance(model=sl.audio.enhance.models.SepFormer)
+    refused = sl.audio.Diarize(model=sl.audio.diarize.models.SortformerV1)
     with sl.use(store=store):
         with pytest.raises(LicenseRefused):
             sl.run(refused, _recording(tmp_path))

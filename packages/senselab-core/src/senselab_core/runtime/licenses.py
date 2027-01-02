@@ -301,22 +301,21 @@ class LicenseRefused(ValueError, Refused):
 NON_COMMERCIAL = "non-commercial"
 """The class of what a license lets nobody use commercially."""
 UNKNOWN = "unknown"
-"""The class of a model with no license record, whose terms are unclear, or whose license sets conditions on use."""
+"""The class of a model with no license record, with no terms stated, or whose license sets conditions on use."""
 ALL = "all"
 """The entry of `LicensePolicy.accept` that accepts both classes."""
 
 
-def license_class(record: License | None, unclear: str | None = None) -> str | None:
+def license_class(record: License | None) -> str | None:
     """Return the class a model of license `record` is refused under by default, None when it is not refused.
 
-    `unclear` is why its terms are unclear although its license is known (`CatalogueEntry.unclear`).
+    Only the license of the weights decides, never what is known of the training data.
     """
     if record is None:
         return UNKNOWN
     if record.commercial_use == "no":
         return NON_COMMERCIAL
-    unsure = unclear or record.commercial_use == "unknown" or sets_conditions(record.expression)
-    return UNKNOWN if unsure else None
+    return UNKNOWN if record.commercial_use == "unknown" or sets_conditions(record.expression) else None
 
 
 @dataclass(frozen=True)

@@ -179,7 +179,7 @@ REGISTRY.add_backend(_backend("open", CAPPED))
 
 CATALOGUE = Catalogue.load(
     f"""
-format: catalogue@2.0
+format: catalogue@3.0
 entries:
 - id: {TOY}
   revision: {PIN}

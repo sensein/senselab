@@ -8,7 +8,6 @@ from typing import Any
 import faces_per_frame_fixture
 import numpy
 import pytest
-from senselab._api.call import ApiError
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
@@ -349,7 +348,7 @@ def test_the_dtype_of_every_weight_is_read() -> None:
 
 @logic
 def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> None:
-    """The embeddings are said to tell people apart; both licenses are shown, with why the terms are unclear."""
+    """The embeddings are said to tell people apart; both licenses are shown, with the training data."""
     [backend] = REGISTRY.backends(TASK)
     entry = CATALOGUE.default(TASK)
     assert (backend.name, backend.devices, backend.models) == ("sface", ("cpu",), (entry.id,))
@@ -357,8 +356,9 @@ def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> Non
     [companion] = backend.companions
     detector = CATALOGUE.entry(companion.model.id)
     assert companion.role == worker.DETECTOR and companion.model.ref == detector.revision
-    assert entry.license.expression == "Apache-2.0" and "non-commercial" in str(entry.unclear)
-    assert detector.license.expression == "MIT" and "non-commercial" in str(detector.unclear)
+    assert entry.license.expression == "Apache-2.0" and entry.training_data is not None
+    assert detector.license.expression == "MIT" and detector.training_data is not None
+    assert entry.training_data.known == detector.training_data.known == "restricted"
 
 
 @pytest.mark.contract
@@ -384,7 +384,7 @@ def test_a_direct_call_gives_a_vector_for_every_row(tmp_path: Path, monkeypatch:
         )
     )
     env = EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
-    empty = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+    empty = Catalogue.load("format: catalogue@3.0\nentries: []\n")
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     video = synth_video(scratch_directory() / "fe-direct.avi", frames=3)
     whole = Intervals(start_ns=[0], end_ns=[3 * STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
@@ -406,15 +406,13 @@ def test_a_direct_call_gives_a_vector_for_every_row(tmp_path: Path, monkeypatch:
 
 
 @logic
-def test_a_call_is_refused_until_both_models_are_accepted() -> None:
-    """The last line of the error is the one to copy, with both ids."""
-    video = synth_video(scratch_directory() / "fe-refused.avi", frames=2)
+def test_a_call_is_planned_without_permission_for_the_data_of_either_model() -> None:
+    """One line names both models."""
+    video = synth_video(scratch_directory() / "fe-planned.avi", frames=2)
     whole = Intervals(start_ns=[0], end_ns=[STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
-    with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
-        sl.video.face_embeddings(video, whole)
-    assert refused.value.envelope.code == "license_refused"
-    line = str(refused.value).splitlines()[-1]
-    assert 'accept={"opencv/face_detection_yunet", "opencv/face_recognition_sface"}' in line
+    planned = sl.plan(sl.video.FaceEmbeddings().call(video, whole), config=sl.RunConfig())
+    assert not planned.refusals
+    assert "restricted for opencv/face_recognition_sface, opencv/face_detection_yunet (" in planned.training_text
 
 
 @logic

@@ -21,7 +21,7 @@ from senselab._api.model_names import choices
 from senselab._api.packaged import CATALOGUE, packaged_registry
 from senselab.reference._diagram import flowchart
 
-FORMAT = "senselab-tasks@2"
+FORMAT = "senselab-tasks@3"
 """The format tag of `tasks.json`."""
 
 MODALITIES = ("audio", "video", "text", "multimodal", "signal", "labels", "metrics")
@@ -196,7 +196,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
                 "revision": m["revision"],
                 "backends": m["backends"],
                 "license": _license(m["license"]),
-                "unclear": m["unclear"],
+                "training_data": m["training_data"],
                 "ref": ref,
                 "default": ref == d["default_model"],
                 "gpu": choice.gpu,

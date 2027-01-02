@@ -408,12 +408,14 @@ class ExecutionContext(Frozen):
     reached (a `ModelSource`, or None for a call without a model); `env_license` is the code license of the env, derived
     from its lock's license records (None when no records were handed to the runtime). `companions` are the companion
     models the call ran, by role, each as its reference's text, or None in a record that does not say. `host` is the
-    writer's `host_token()`, never a name. None of these, nor `host`, `accepted_licenses`, `cpu` and
+    writer's `host_token()`, never a name. None of these, nor `host`, `accepted_licenses`, `model_terms`, `cpu` and
     `reproducibility`, is fingerprinted; whether `env_license` is recorded is. `accepted_licenses` are the models and
     tools the run's license policy refuses by default and was set to accept, by model id or backend name, each with
-    the entry that accepts it; None in a record that does not say. `cpu` is the `vendor` and `model` of the computer's
-    processor, each `unknown` when it could not be read; None in a record that does not say. `reproducibility` is
-    what the backend declares of another run on this device (`BackendSpec.varies`), None when it declares nothing.
+    the entry that accepts it; None in a record that does not say. `model_terms` are the license of the weights and what
+    is known of the training data (`training_data.terms_text`) of each model the call ran, companions included, by its
+    id; None in a record that does not say. `cpu` is the `vendor` and `model` of the computer's processor, each
+    `unknown` when it could not be read; None in a record that does not say. `reproducibility` is what the backend
+    declares of another run on this device (`BackendSpec.varies`), None when it declares nothing.
     """
 
     env_lock: NonEmptyStr
@@ -428,16 +430,17 @@ class ExecutionContext(Frozen):
     env_license: License | None
     companions: StrMap | None = None
     accepted_licenses: StrMap | None = None
+    model_terms: StrMap | None = None
     cpu: StrMap | None = None
     reproducibility: Reproducibility | None = None
 
     def fingerprint(self) -> str:
-        """Return `identity_digest("context@5", fields)`: every field but the eight not fingerprinted, and `licensed`.
+        """Return `identity_digest("context@5", fields)`: every field but the nine not fingerprinted, and `licensed`.
 
         `licensed` is whether `env_license` is recorded.
         """
-        told = ("host", "protocol", "model_source", "env_license", "companions", "accepted_licenses", "cpu")
-        fields = self.model_dump(exclude={*told, "reproducibility"})
+        told = ("host", "protocol", "model_source", "env_license", "companions", "accepted_licenses", "model_terms")
+        fields = self.model_dump(exclude={*told, "cpu", "reproducibility"})
         return identity_digest("context@5", {**fields, "licensed": self.env_license is not None})
 
 

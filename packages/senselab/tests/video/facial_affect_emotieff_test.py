@@ -9,7 +9,6 @@ from typing import Any
 import numpy
 import pytest
 import senselab.video.tasks.facial_affect.emotieff_backend  # noqa: F401 - declares the backend
-from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
 from senselab.video.found_faces import Face
@@ -190,37 +189,33 @@ def test_weights_are_taken_only_from_the_pinned_file() -> None:
 
 
 @logic
-def test_the_weights_are_one_pinned_file_of_unclear_terms_and_pyfeat_stays_the_default() -> None:
-    """The stated license is kept and the model is marked unclear; the face finder is Metrika's."""
+def test_the_weights_are_one_pinned_file_and_pyfeat_stays_the_default() -> None:
+    """The stated license is kept, and the training data shown beside it; the face finder is Metrika's."""
     [backend] = [b for b in REGISTRY.backends(TASK) if b.name == "emotieff"]
     assert (backend.env.name, backend.devices) == ("torch-face", ("cuda", "cpu"))
     [url] = backend.models
     entry = CATALOGUE.entry(url)
     assert entry.ref.source == "url" and len(entry.revision) == 64
     assert "/8de2d590c5d6174cd6c381848db64da54daff46f/" in url
-    assert entry.license.expression == "Apache-2.0" and "AffectNet" in str(entry.unclear)
+    assert entry.license.expression == "Apache-2.0" and entry.training_data is not None
+    assert [r.name for r in entry.training_data.restricted] == ["AffectNet"]
     assert entry.default_for == () and CATALOGUE.default(TASK).backends == ("pyfeat",)
     [companion] = backend.companions
     assert companion.role == worker.DETECTOR and companion.model.id == "metrika-labs/FaceDetector-medium"
 
 
 @logic
-def test_naming_the_file_runs_the_backend_once_its_terms_are_accepted(tmp_path: Path) -> None:
-    """The refusal names the training data and ends with the line that accepts it."""
+def test_naming_the_file_plans_the_backend_without_permission(tmp_path: Path) -> None:
+    """The license of the weights allows it; the plan says what they were trained on."""
     video = synth_video(tmp_path / "one.avi", frames=2)
     [backend] = [b for b in REGISTRY.backends(TASK) if b.name == "emotieff"]
     [url] = backend.models
     entry = CATALOGUE.entry(url)
     model = f"url:{url}#sha256={entry.revision}"
-    with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
-        sl.video.facial_affect(video, model=model)
-    assert refused.value.envelope.code == "license_refused"
-    assert "AffectNet" in str(refused.value) and f'accept={{"{url}"}}' in str(refused.value).splitlines()[-1]
-    accepted = sl.RunConfig(licenses=sl.LicensePolicy(accept=frozenset({url})))
     records = sl.Dataset.from_mapping({"a": {"video": video}})
-    planned = sl.plan(sl.video.FacialAffect(model=model), records, config=accepted)
+    planned = sl.plan(sl.video.FacialAffect(model=model), records, config=sl.RunConfig())
     [node] = planned.placement.nodes.values()
-    assert node.backend == "emotieff"
+    assert node.backend == "emotieff" and not planned.refusals and f"restricted for {url} (" in planned.training_text
 
 
 @pytest.mark.contract

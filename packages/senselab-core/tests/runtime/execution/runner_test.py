@@ -63,7 +63,7 @@ for _task in (SCORE, CHAIN, GATHER, PAIR):
             load_stub={},
         )
     )
-CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+CATALOGUE = Catalogue.load("format: catalogue@3.0\nentries: []\n")
 PROFILE = POOL_PROFILE
 
 

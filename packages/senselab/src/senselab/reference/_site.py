@@ -19,6 +19,7 @@ from typing import Any
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
+from senselab_core.runtime.training_data import WORDS
 
 from senselab._api.describe import COUNTS_NOTE, models
 from senselab._api.information import EXAMPLE_DATASET
@@ -28,7 +29,7 @@ from senselab._api.packaged import env_lock
 from senselab.reference import _comparisons, _robustness
 from senselab.reference._catalog import MODALITIES, catalogue
 from senselab.reference._diagram import ran_flowchart
-from senselab.reference._render import fold, table
+from senselab.reference._render import fold, linked, table
 
 SOURCES = "docs_site"
 """The checkout directory of the hand-written pages, the quick start and the question examples."""
@@ -179,6 +180,26 @@ def _refused(entry: Mapping[str, Any]) -> str:
     return ", ".join(f"`{name}`" for name in entry["refused_by_default"])
 
 
+def _companions(entry: Mapping[str, Any]) -> str:
+    """Return the table of the models the backends of `entry` load by themselves, with their terms."""
+    return table(
+        ["Model", "Backend", "Role", "Loaded for", "License", "Training data", "Commercial use"],
+        [
+            (
+                f"`{c['model']}`",
+                b["name"],
+                c["role"],
+                _when(c["when"]),
+                _license(c["license"])[0],
+                linked(c["training_data"]["text"]),
+                _license(c["license"])[1],
+            )
+            for b in entry["backends"]
+            for c in b["companions"]
+        ],
+    )
+
+
 def _choosing(entry: Mapping[str, Any]) -> str:
     """The backends with when to pick each, then the models and companions with their licenses."""
     backends = table(
@@ -215,6 +236,7 @@ def _choosing(entry: Mapping[str, Any]) -> str:
             "Name",
             "Default",
             "License",
+            "Training data",
             "Commercial use",
             "Runs by default",
             "Sign-up",
@@ -228,7 +250,8 @@ def _choosing(entry: Mapping[str, Any]) -> str:
             (
                 f"`{m['name']}`",
                 "yes" if m["default"] else "",
-                "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
+                m["license"]["expression"],
+                linked(m["training_data"]["text"]),
                 m["license"]["commercial_use"],
                 "refused until you allow it" if m["refused"] else "yes",
                 "needed" if m["license"]["gated"] else "no",
@@ -248,14 +271,7 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         "serve the model, the first listed runs, unless the execution profile's `stack_preferences` name another "
         "([Concepts](../concepts.html#choosing-a-backend))."
     )
-    companions = table(
-        ["Model", "Backend", "Role", "Loaded for", "License", "Commercial use"],
-        [
-            (f"`{c['model']}`", b["name"], c["role"], _when(c["when"]), *_license(c["license"])[:2])
-            for b in entry["backends"]
-            for c in b["companions"]
-        ],
-    )
+    companions = _companions(entry)
     beside = "Models a backend loads by itself, which a call does not name:"
     why = entry["default_model_why"]
     chosen = f"**The default model.** {why} [How to choose another](../concepts.html#default-models)." if why else ""
@@ -327,6 +343,7 @@ def _glance(entry: Mapping[str, Any], compared: str) -> str:
         sign_up = "needs a sign-up" if model["license"]["gated"] else "no sign-up"
         used = f"`{model['id']}`, {model['license']['expression']}, {sign_up}"
         used += f"; commercial use: {model['license']['commercial_use']}"
+        used += f"; training data: {WORDS[model['training_data']['known']]}"
     else:
         alone = any(b["companions"] for b in entry["backends"])
         no_choice = "none to choose; a backend loads its own, listed below" if alone else "this task loads no model"

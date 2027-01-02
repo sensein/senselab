@@ -60,7 +60,7 @@ def test_the_worker_receives_the_value_of_each_declared_slice(tmp_path: Path) ->
     """The worker's request holds `slices`, the value the dataset profile gave the node, by resolved name."""
     with (
         packaged(
-            registry(TASK, worker=BACKEND), tmp_path / "cache", Catalogue.load("format: catalogue@2.0\nentries: []\n")
+            registry(TASK, worker=BACKEND), tmp_path / "cache", Catalogue.load("format: catalogue@3.0\nentries: []\n")
         ),
         served(tmp_path, POOL_PROFILE) as (session, _),
     ):
@@ -75,7 +75,7 @@ def test_the_worker_receives_the_value_of_each_declared_slice(tmp_path: Path) ->
 def test_a_plan_read_from_its_run_directory_holds_the_same_values(tmp_path: Path) -> None:
     """A plan rebuilt by `load_plan` holds the values its identities were taken from."""
     with packaged(
-        registry(TASK, worker=BACKEND), tmp_path / "cache", Catalogue.load("format: catalogue@2.0\nentries: []\n")
+        registry(TASK, worker=BACKEND), tmp_path / "cache", Catalogue.load("format: catalogue@3.0\nentries: []\n")
     ):
         placed, _ = _planned(0.25)
         run_dir = tmp_path / "run"

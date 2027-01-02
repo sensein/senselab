@@ -17,7 +17,7 @@ PLAIN, PACKED = "a" * 40, "b" * 40
 SOURCE = "source: [{file: config.json, key: quantization_config}]"
 
 
-def _catalogue(precision: str = f"{{value: w4a16, {SOURCE}}}", fmt: str = "catalogue@2.3") -> Catalogue:
+def _catalogue(precision: str = f"{{value: w4a16, {SOURCE}}}", fmt: str = "catalogue@3.0") -> Catalogue:
     entry = """
 - id: org/{name}
   revision: {revision}
@@ -99,14 +99,12 @@ def test_a_declaration_names_a_dtype_for_each_device_and_never_auto(fields: dict
         _backend(**fields)
 
 
-def test_a_precision_is_a_catalogue_2_3_field_with_its_sources() -> None:
-    """An entry's precision names the files and keys it was read from; an older format does not hold one."""
+def test_a_precision_comes_with_its_sources() -> None:
+    """An entry's precision names the files and keys it was read from."""
     entry = _catalogue().entry("org/packed")
     assert entry.precision is not None and entry.precision.source[0].key == "quantization_config"
     with pytest.raises(ValueError, match="source"):
         _catalogue("{value: w4a16, source: []}")
-    with pytest.raises(ValueError, match="catalogue@2.3"):
-        _catalogue(fmt="catalogue@2.2")
 
 
 def test_a_worker_is_told_a_quantized_model_from_one_that_is_not() -> None:

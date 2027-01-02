@@ -83,7 +83,7 @@ for _task in (SCORE, HEAR):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(_backend(_task, "dsp").model_copy(update={"params": Gain}))
 REGISTRY.add_backend(_backend(SCORE, "alt"))
-CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+CATALOGUE = Catalogue.load("format: catalogue@3.0\nentries: []\n")
 BASE = {
     "devices": ["cpu"],
     "model_sources": ["toyorg"],

@@ -76,7 +76,7 @@ def hosting(task: TaskSpec, backend: BackendSpec) -> Iterator[list[dict[str, Any
     registry = Registry()
     registry.add_task(task)
     registry.add_backend(on_devices(backend, ("cpu",), **UNMODELED, worker=module.__name__))
-    catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+    catalogue = Catalogue.load("format: catalogue@3.0\nentries: []\n")
     previous = use_packaged(Packaged(catalogue, _this_interpreter, registry, mit_lock_records))
     try:
         with pytest.MonkeyPatch.context() as patch:

@@ -773,10 +773,8 @@ video.body_pose: |
   mediapipe = "litert-community/MediaPipe-PoseLandmarker-Heavy@8a9deee6a176119dbaf22006b4a1db71fd889d82"
   deep = sl.video.body_pose(video, boxes, model=mediapipe).outputs["poses"]
 
-  # Body, feet, face, and hands, for research and non-commercial use:
-  config = sl.RunConfig(licenses=sl.LicensePolicy(accept={"Tau-J/RTMPose"}))
-  with sl.use(config=config):
-      whole = sl.video.body_pose(video, boxes, model="Tau-J/RTMPose@cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd").outputs["poses"]
+  # Body, feet, face, and hands:
+  whole = sl.video.body_pose(video, boxes, model="Tau-J/RTMPose@cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd").outputs["poses"]
 video.track: |
   import numpy
 
@@ -965,12 +963,11 @@ video.facial_affect: |
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   affect = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]
 
-  # The other model, EmotiEffLib's (backend `emotieff`), has unclear terms of its training data.
+  # The other model, EmotiEffLib's (backend `emotieff`), which needs no permission:
   url = (
       "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/"
       "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx"
   )
-  sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={url})))
   model = f"url:{url}#sha256=c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812"
   affect = sl.video.facial_affect("interview.mp4", model=model).outputs["affect"]
 video.active_speaker: |

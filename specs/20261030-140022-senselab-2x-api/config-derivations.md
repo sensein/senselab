@@ -5089,11 +5089,8 @@ The owner's rule of 2026-12-27: refuse what is non-commercial and what is unknow
 still ships all of them.
 
 - **Class.** `license_class` reads the license record: `non-commercial` when it forbids commercial use, `unknown` when there
-  is no record, when commercial use cannot be told from it, or when the entry has an `unclear` text. There is no list by hand.
-- **`unclear`** is for a model whose license is known and whose publisher itself names training data with non-commercial
-  terms. The license shown stays what the publisher states. Two entries have it: `speechbrain/sepformer-wham16k-enhancement`
-  (WHAM!, CC BY-NC 4.0) and `superb/wav2vec2-base-superb-er` (IEMOCAP, internal research only). Training data that is not
-  named is no reason to refuse.
+  is no record, or when commercial use cannot be told from it. There is no list by hand.
+- **Training data** refuses no model (#1371, the next section).
 - **Environments.** Only `non-commercial` counts: a package that forbids commercial use is a tool the user would not expect,
   and today that is openSMILE alone. NVIDIA's runtime libraries have terms that cannot be told from an id; refusing
   `unknown` there would refuse every GPU environment.
@@ -5102,7 +5099,36 @@ still ships all of them.
   run, and must not be refused for it. Each result records what was accepted for it instead.
 - **Stored results.** The check is before the lookup, so a result made with a refused model is served only when the model is
   allowed now. There is no other mechanism.
-- **Keys.** The policy, the class and `unclear` are in no key and no plan hash.
+- **Keys.** The policy, the class and the training data are in no key and no plan hash.
+
+## What a model was trained on (#1371)
+
+The owner's rule of 2027-01-01: a model is refused only for the terms of its weights; what is known of its training data
+is always shown. Until then a model was also refused when its publisher named training data with non-commercial terms. That
+struck those who name their data: SepFormer was refused and FRCRN called the open choice, though its authors name WHAM! too.
+
+Every term below was read at its source on 2027-01-02. A data set whose terms were not read is never called restricted.
+
+- **Restricted** is a data set whose own terms do not allow every use: non-commercial, research only, or by permission.
+- **"For research" beside an open license is open.** The page of VoxCeleb offers it "for research purposes" under CC BY 4.0;
+  that license allows any use and its older page said "commercial/research purposes". The entry has the wording in its note.
+- **"Research and education only" is restricted,** without the word non-commercial: CASIA-WebFace, AffectNet, and the
+  Emotion set. So are ImageNet and Objects365, which say non-commercial and academic.
+- **A backbone counts.** AST started from a model trained on ImageNet, and V-JEPA 2's classifier was trained on
+  Something-Something v2. A backbone whose data nobody names is told in the note.
+- **Something-Something v2** was free for academic research, with a commercial license on request. Its page is gone; an
+  archive copy is linked. MS-Celeb-1M, withdrawn, is linked in the same way.
+- **LDC.** Nonmembers and nonprofit members may use its corpora for noncommercial work only; for-profit members may use them
+  commercially. NVIDIA does not say which it is, so its models are `restricted` with that note. Authors who state that they
+  hold a commercial license for a corpus make it not restricted for their model, and the entry says so.
+- **Labels and recordings.** AudioSet, AVA, and Open Images are open by the license of their labels; the note says that the
+  sound or the pictures belong to others.
+- **Unknown** is also a card that tells hours or kinds of data and names no set.
+
+Four pages could not be fetched directly and were read in the copies of web.archive.org: the licensing page of LDC, the
+download page of ImageNet, ISEAR's, and Something-Something's.
+
+A plan says it once, in one line of the log and of `explain()`, and no step repeats it.
 
 ## Companion models of a backend (#868)
 

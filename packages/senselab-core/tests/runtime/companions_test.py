@@ -82,7 +82,7 @@ def _entry(name: str, revision: str, expression: str, tasks: str = "[]") -> str:
 
 
 CATALOGUE = Catalogue.load(
-    "format: catalogue@2.4\nentries:\n"
+    "format: catalogue@3.0\nentries:\n"
     + _entry("org/main", COMMIT, "MIT", f"[{TASK.name}]")
     + _entry("org/aligner", COMMIT, RESTRICTED)
     + _entry(ADDRESS, DIGEST, "MIT")

@@ -197,10 +197,9 @@ def test_a_file_that_states_its_pixels_are_not_square_is_told_from_one_that_does
 def test_the_task_runs_by_the_public_call(
     site_profile: Callable[..., ExecutionProfile], people: tuple[Any, Intervals], name: str
 ) -> None:
-    """`rtmw` once its model is accepted, the others as they are; the poses are series for the `signal.*` tasks."""
+    """Each model runs as it is; the poses are series for the `signal.*` tasks."""
     [entry] = [held for held in packaged().catalogue.entries if held.backends == (name,) and TASK in held.tasks]
-    config = sl.RunConfig(licenses=sl.LicensePolicy(accept=frozenset({entry.id} if name == "rtmw" else ())))
-    with sl.use(execution=site_profile(), config=config):
+    with sl.use(execution=site_profile(), config=sl.RunConfig()):
         poses = sl.video.body_pose(*people, model=entry.ref).outputs["poses"]
         assert isinstance(poses, Intervals)
         mine = sl.signal.select_rows(poses, column="x", op="==", value=float(PERSON[0]), unit="px").outputs["rows"]

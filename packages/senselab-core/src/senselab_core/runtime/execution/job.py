@@ -15,7 +15,7 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.content import content_identity, input_identity
-from senselab_core.kernel.declare import InconsistentInputs, TaskSpec, kernel_types, list_item
+from senselab_core.kernel.declare import BackendSpec, InconsistentInputs, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.identity import (
     Attestation,
     ExecutionContext,
@@ -67,8 +67,10 @@ from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.license_gate import judge, refuse
 from senselab_core.runtime.model_languages import known_language
 from senselab_core.runtime.network import network_variables
+from senselab_core.runtime.placement import companion_models
 from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.training_data import terms_text
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
 
 PortReader = Callable[[EntryAddress, str], object]
@@ -190,6 +192,24 @@ def licenses_of(run: RunConfig, placement: Placement, call: Call) -> tuple[Licen
     judged = judge(run.license_policy, placement.backend, call.params, call.model, packaged().catalogue)
     refuse(run, judged.refused)
     return env_license(placement.backend), judged.accepted
+
+
+def model_terms(backend: BackendSpec, call: Call) -> dict[str, str]:
+    """Return the license of the weights and the training data of each model `call` runs on `backend`, by model id.
+
+    A model read from a folder is named by its digest, as a record holds no path of this computer.
+    """
+    catalogue = packaged().catalogue
+    models = [
+        *(() if call.model is None else (call.model,)),
+        *companion_models(backend, call.params, catalogue).values(),
+    ]
+    return {
+        m.identity if m.ref.source == "local" else m.ref.id: terms_text(
+            catalogue.license_of(m) or m.license, catalogue.training_data_of(m)
+        )
+        for m in models
+    }
 
 
 def stale(job: Job) -> FaultRecord | None:
@@ -419,6 +439,7 @@ def job_context(  # noqa: PLR0913 - every input a context records
         env_license=code_license,
         companions={c.role: str(c.model) for c in placement.backend.companions_for(call.params)},
         accepted_licenses=accepted,
+        model_terms=model_terms(placement.backend, call),
         cpu=None if here is None else cpu_record(here.cpu),
         reproducibility=placement.backend.reproducibility(device_kind, placement.backend_params),
     )

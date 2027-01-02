@@ -39,7 +39,6 @@ import senselab as sl
 pytestmark = pytest.mark.model
 
 TASK = "video.face_embeddings"
-ACCEPTED = frozenset({"opencv/face_detection_yunet", "opencv/face_recognition_sface"})
 GENERATOR = ROOT / "benchmarks" / "video_face_embeddings_golden_1x.py"
 PORTRAIT = (
     "https://raw.githubusercontent.com/scikit-image/scikit-image/e880b51bfb60ce339cb3931851cd035d15133519"
@@ -463,14 +462,13 @@ def test_a_face_that_the_edge_cuts_is_measured(
 
 
 @pytest.mark.env
-def test_the_task_runs_once_its_two_models_are_accepted(
+def test_the_task_runs_by_the_public_call(
     site_profile: Callable[..., ExecutionProfile], draw: Callable[..., Path]
 ) -> None:
-    """Through the public call, with both models accepted by their names."""
+    """Neither model needs permission."""
     video = video_io.open_video(draw((SIDE, SIDE), [f"160:{SIDE // 2}:{SIDE // 2}"]))
     whole = Intervals(start_ns=[0], end_ns=[NS_PER_S], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
-    config = sl.RunConfig(licenses=sl.LicensePolicy(accept=ACCEPTED))
-    with sl.use(execution=site_profile(), config=config):
+    with sl.use(execution=site_profile(), config=sl.RunConfig()):
         found = sl.video.face_embeddings(video, whole).outputs["embeddings"]
     assert isinstance(found, EmbeddingRows) and found.missing == (None,) and found.vectors.shape == (1, 128)
 

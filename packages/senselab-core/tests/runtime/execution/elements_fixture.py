@@ -163,7 +163,7 @@ def packaged_here(registry: Registry = REGISTRY) -> Iterator[None]:
     def lock_records(backend: BackendSpec) -> Mapping[str, License | None]:
         return records[OTHER_LICENSE if backend.task == HEAR_ALONE.name else "MIT"]
 
-    catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+    catalogue = Catalogue.load("format: catalogue@3.0\nentries: []\n")
     previous = use_packaged(Packaged(catalogue, _this_interpreter, registry, lock_records, env_read=_this_interpreter))
     try:
         yield

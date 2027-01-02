@@ -152,7 +152,7 @@ rows:
   1x: enhance_audios (SepFormer)
   tasks: [audio.enhance]
   status: same
-  note: FRCRN is the default here; `model=sl.audio.enhance.models.SepFormer` gives the 1.x model, once you accept its terms.
+  note: FRCRN is the default here; `model=sl.audio.enhance.models.SepFormer` gives the 1.x model.
 - area: Enhancement and separation
   1x: enhance_audios (MetricGAN+, spectral masks)
   tasks: []

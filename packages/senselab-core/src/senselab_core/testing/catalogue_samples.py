@@ -12,6 +12,7 @@ from senselab_core.runtime.catalogue import (
     MoreAccurate,
     WhyDefault,
 )
+from senselab_core.runtime.training_data import Reading, RestrictedData, TrainingData
 
 Register = Callable[..., None]
 """`values.register_samples`."""
@@ -45,6 +46,32 @@ def register_catalogue_part_samples(register: Register) -> None:
         MoreAccurate,
         lambda: [better, MoreAccurate(model="org/n", measured="3 of 4", source="https://example.org/other")],
         invalid_updates=[{"model": ""}, {"measured": ""}, {"source": "a table"}],
+    )
+    read = Reading(date="2027-01-02", how="read")
+    register(
+        Reading,
+        lambda: [read, Reading(date="2026-12-31", how="read")],
+        invalid_updates=[{"date": "today"}, {"how": "from-memory"}],
+    )
+    limited = RestrictedData(name="Faces", terms="non-commercial research only", link="https://example.org/faces")
+    register(
+        RestrictedData,
+        lambda: [limited, RestrictedData(name="Voices", terms="CC BY-NC 4.0", link="http://example.org/voices")],
+        invalid_updates=[{"name": ""}, {"terms": ""}, {"link": "a page"}],
+    )
+    register(
+        TrainingData,
+        lambda: [
+            TrainingData(known="unknown", source="https://example.org/card", verified=read),
+            TrainingData(
+                known="restricted",
+                datasets=("Faces",),
+                restricted=(limited,),
+                source="https://example.org",
+                verified=read,
+            ),
+        ],
+        invalid_updates=[{"known": "open"}, {"known": "partly"}, {"source": "the card"}, {"restricted": ("x",)}],
     )
     register(
         WhyDefault,

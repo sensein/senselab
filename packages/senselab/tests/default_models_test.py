@@ -42,11 +42,9 @@ SIGN_UP, REFUSED, GPU = "sign-up", "until you accept", "NVIDIA GPU"
 EXCEPTIONS = {
     "audio.scene_quality": (SIGN_UP, REFUSED),
     "audio.turn_taking": (REFUSED,),
-    "audio.vocal_affect": (REFUSED,),
     "text.decide": (GPU,),
     "text.judge_masking": (GPU,),
     "text.pii_spans": (GPU,),
-    "video.face_embeddings": (REFUSED,),
     "video.facial_affect": (REFUSED,),
     "video.localize_events": (GPU,),
     "video.track_people": (SIGN_UP, REFUSED, GPU),

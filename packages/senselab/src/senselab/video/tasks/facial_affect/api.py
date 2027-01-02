@@ -65,7 +65,7 @@ class FacialAffect:
 
     Limit: `emotieff`: trained on web photos, mostly of adults. Do not rely on it for infants or toddlers.
 
-    Limit: `emotieff`: it is refused until you allow it, as it was trained on data with non-commercial terms.
+    Limit: `emotieff`: it was trained on AffectNet, whose terms allow research only.
 
     Limit: by the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
 

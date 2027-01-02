@@ -337,6 +337,7 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
     ignored: Mapping[IgnoredReason, Sequence[str]] | None = None,
     refused: str = "",
     missing: str = "",
+    training: str = "",
     empty: bool = False,
     not_given: Sequence[str] = (),
 ) -> str:
@@ -345,7 +346,7 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
     A node in `absent` (`Plan.absent`) is named absent at plan time, with its cause, after its own line. `sizing`
     gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`). After the envs come a line
     that there are no records when the plan is `empty`, `ignored` (`Plan.ignored`), `not_given` (`not_given_lines`),
-    `refused` (`Plan.refusal_text`) and `missing` (`Plan.missing_text`).
+    `refused` (`Plan.refusal_text`), `missing` (`Plan.missing_text`) and `training` (`Plan.training_text`).
     """
     builds = ", ".join(placement.env_builds) or "none"
     lines = [
@@ -356,6 +357,7 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
         *not_given,
         *(["will be refused when run, by its license policy:", refused] if refused else []),
         *([MISSING, missing] if missing else []),
+        *([training] if training else []),
     ]
     for n in leaf_graph(logical.graph).nodes:
         if n.id in placement.nodes:

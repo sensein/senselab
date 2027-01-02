@@ -86,11 +86,11 @@ def refused_names(
 
     They are those of `entries`, the tools of `backends`, and the models these load beside the one a call names.
     """
-    names = [e.id for e in entries if license_class(e.license, e.unclear)]
+    names = [e.id for e in entries if license_class(e.license)]
     for backend in backends:
         if noncommercial_tools(backend):
             names.append(backend.name)
         for c in backend.companions:
-            if license_class(catalogue.license_of(c.resolved), catalogue.unclear(c.resolved)):
+            if license_class(catalogue.license_of(c.resolved)):
                 names.append(c.model.id)
     return list(dict.fromkeys(names))

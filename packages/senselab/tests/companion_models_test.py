@@ -13,7 +13,9 @@ from senselab.reference import _catalog, _site
 from senselab_core.kernel.declare import REGISTRY, BackendSpec
 from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.call import RunConfig, TaskCall
+from senselab_core.runtime.catalogue import CatalogueEntry
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused
+from senselab_core.runtime.training_data import training_text
 
 import senselab as sl
 
@@ -80,10 +82,15 @@ def test_no_worker_names_the_weights_it_loads() -> None:
     assert not {module: found for module, found in named.items() if found}
 
 
+def _training_data(entry: CatalogueEntry) -> dict[str, object]:
+    assert entry.training_data is not None
+    return {**entry.training_data.model_dump(mode="json"), "text": training_text(entry.training_data)}
+
+
 @pytest.mark.contract
 @pytest.mark.parametrize("backend", WITH_COMPANIONS, ids=lambda b: f"{b.task}/{b.name}")
 def test_a_companion_is_an_entry_of_the_catalogue_at_the_commit_declared(backend: BackendSpec) -> None:
-    """Its license record is of the weights that run, and `describe` gives its role, model and when it runs."""
+    """Its license record is of the weights that run; `describe` gives it, the training data, and when it runs."""
     for companion in backend.companions:
         assert CATALOGUE.entry(companion.model.id).ref == companion.model
     [described] = [b for b in sl.describe(backend.task)["backends"] if b["name"] == backend.name]
@@ -93,6 +100,7 @@ def test_a_companion_is_an_entry_of_the_catalogue_at_the_commit_declared(backend
             "model": str(c.model),
             "when": {n: list(v) for n, v in c.when.items()},
             "license": CATALOGUE.entry(c.model.id).license.model_dump(mode="json"),
+            "training_data": _training_data(CATALOGUE.entry(c.model.id)),
         }
         for c in backend.companions
     ]

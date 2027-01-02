@@ -430,10 +430,8 @@ ABOUT: dict[str, About] = {
             "only moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test set 3 of "
             "MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).",
             "English only, and trained on podcasts. Tried on no children.",
-            "The default model is refused until you allow it: its card gives MIT, but it was trained on MSP-Podcast, "
-            "whose academic agreement allows non-commercial research only. To allow it: "
-            '`allowed = {"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"}`, then '
-            "`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.",
+            "The card of the default model gives MIT. It was trained on MSP-Podcast, whose academic agreement allows "
+            "non-commercial research only.",
             "Do not read low values in speech affected by a speech or voice disorder as feelings. A sibling of this "
             "model, which names emotions, called 69 to 82 % of the less intelligible read speech of people with "
             'Parkinson\'s disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to 74 % of the more '
@@ -547,7 +545,7 @@ ABOUT: dict[str, About] = {
         ),
         backends={
             "sepformer": "SepFormer trained on WHAM! noisy speech at 16 kHz, in the SpeechBrain environment; chosen "
-            "with `model=sl.audio.enhance.models.SepFormer` once you accept its terms.",
+            "with `model=sl.audio.enhance.models.SepFormer`.",
             "clearvoice": "FRCRN_SE_16K at 16 kHz, in the ClearVoice environment; the default.",
         },
     ),

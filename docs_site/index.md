@@ -52,8 +52,8 @@ which units, where the task fails, and which models you can choose, with their l
   them; renaming or moving a file does not change its identity.
 - **Missing values are explicit.** A measure that cannot be computed, for example pitch in a recording with no
   voice, is marked absent with its cause, not silently dropped or set to zero.
-- **Licenses are visible.** Each page says which models and tools allow commercial use. A run refuses those with
-  non-commercial or unclear terms until you allow them.
+- **Licenses are visible.** Each page says which models and tools allow commercial use, and what is known of the data
+  a model was trained on. A run refuses models and tools with non-commercial or unclear terms until you allow them.
 - **Any dataset.** senselab reads a list of files, a table, Hugging Face rows or a BIDS-like folder tree; nothing in
   it is tied to one study.
 

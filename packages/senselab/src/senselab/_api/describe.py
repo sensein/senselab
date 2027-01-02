@@ -23,6 +23,7 @@ from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import _ports_schema, json_schema
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
+from senselab_core.runtime.training_data import TrainingData, training_text
 
 from senselab._api.call import ApiError, ConfiguredTask, callable_names, task_spec
 from senselab._api.default_models import default_model
@@ -306,8 +307,14 @@ def _model(entry: CatalogueEntry) -> dict[str, Any]:
         "backends": list(entry.backends),
         "stacks": list(entry.stacks),
         "license": entry.license.model_dump(mode="json"),
-        "unclear": entry.unclear,
+        "training_data": _training_data(entry.training_data),
     }
+
+
+def _training_data(found: TrainingData | None) -> dict[str, Any]:
+    """Return the fields of `found`, `unknown` when None, with `text`, the words the lists and the pages say it in."""
+    held = {"known": "unknown"} if found is None else found.model_dump(mode="json")
+    return {**held, "text": training_text(found)}
 
 
 def _companion(companion: Companion, catalogue: Catalogue) -> dict[str, Any]:
@@ -317,14 +324,16 @@ def _companion(companion: Companion, catalogue: Catalogue) -> dict[str, Any]:
         "model": str(companion.model),
         "when": {name: list(values) for name, values in companion.when.items()},
         "license": None if record is None else record.model_dump(mode="json"),
+        "training_data": _training_data(catalogue.training_data_of(companion.resolved)),
     }
 
 
 def models(task: str | None = None, catalogue: Catalogue | None = None) -> ModelRecords:
     """Return the models of tool `task`, or of the whole catalogue: printed, a table with the default and its reason.
 
-    It is a list of records `{id, name, gives, revision, tasks, default_for, backends, stacks, license, unclear}`,
-    in catalogue order; `gives` holds a text for each of its tasks. `sl.video.body_pose.models` prints the same
+    It is a list of records `{id, name, gives, revision, tasks, default_for, backends, stacks, license,
+    training_data}`, in catalogue order; `gives` holds a text for each of its tasks, and `training_data` what is known
+    of the data the model was trained on, as fields and as `text`. `sl.video.body_pose.models` prints the same
     table and has each model by its `name`, as `model=` takes it. `catalogue` is the packaged one when None.
 
     Raises:
@@ -354,12 +363,12 @@ def describe(
     `inputs`, `params`, `backend_params` and `outputs` (each input says how a call gives it, and a port of a kernel type
     links to that type's format schema in its `$defs`), `backends` as `{name, version, stack, devices, license,
     companions}` (`license` the code license of the backend's env from its lock's license records, `env_license`; None
-    when no records are packaged; `companions` the models it loads that a call does not name, each with its license),
-    the sorted `stacks` and `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as
-    `models(name)` gives them, licenses included) and `constraints` (the relations between inputs or between params that
-    a call must satisfy, as data), `default_model`, the catalogue default as a call names it (None for a task with
-    none), and `default_model_why`, why it is the default and which model was measured to be more accurate. `catalogue`
-    is the packaged one when None.
+    when no records are packaged; `companions` the models it loads that a call does not name, each with its license and
+    training data), the sorted `stacks` and `devices` they cover, `callable`, the generated `{class, function}` names,
+    `models` (as `models(name)` gives them, licenses and training data included) and `constraints` (the relations
+    between inputs or between params that a call must satisfy, as data), `default_model`, the catalogue default as a
+    call names it (None for a task with none), and `default_model_why`, why it is the default and which model was
+    measured to be more accurate. `catalogue` is the packaged one when None.
 
     The function and the class run the task on the inputs, given as positional data in the form each port's
     description states (an object, a file path or the text itself; a port that is not a kernel type takes a JSON

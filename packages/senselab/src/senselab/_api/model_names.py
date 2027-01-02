@@ -11,6 +11,7 @@ from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.licenses import allow_line
+from senselab_core.runtime.training_data import training_text, training_word
 
 from senselab._api.default_models import RULE, default_model, gpu_use, refused_names
 
@@ -120,13 +121,14 @@ class Choice:
             self.name,
             "yes" if self.task in self.entry.default_for else "",
             f"{license_id} *" if self.refused else license_id,
+            training_word(self.entry.training_data),
             "needed" if self.entry.license.gated else "no",
             self.gpu,
             self.entry.gives_in(self.task),
         )
 
 
-HEADER = ("name", "default", "license", "sign-up", "GPU", "what it gives")
+HEADER = ("name", "default", "license", "training data", "sign-up", "GPU", "what it gives")
 
 
 def choices(task: str, catalogue: Catalogue, registry: Registry = REGISTRY) -> list[Choice]:
@@ -178,6 +180,8 @@ def models_text(task: str | None, catalogue: Catalogue) -> str:
     if refused := [c for c in found if c.refused]:
         lines = [f"  {c.name}: {allow_line(c.refused)}" for c in refused]
         parts.append("\n".join(["* A run refuses it until you accept the terms:", *lines]))
+    known = (_wrapped(f"  {c.name}: {training_text(c.entry.training_data)}", "    ") for c in found)
+    parts.append("\n".join(["Training data:", *known]))
     if any(c.entry.name for c in found):
         parts.append(f"To take one: model=sl.{task}.models.<name>")
     return "\n\n".join(parts)
@@ -189,7 +193,9 @@ def _all_text(catalogue: Catalogue) -> str:
     below = [RULE]
     if any(c.refused for c in found):
         below.append("* A run refuses it until you accept the terms.")
-    below.append("sl.models(<tool>) has the reason of a default, and how to accept the terms of a model.")
+    below.append(
+        "sl.models(<tool>) has the reason of a default, the training data, and how to accept the terms of a model."
+    )
     if alone := sum(not e.tasks for e in catalogue.entries):
         below.append(f"Not in the table: {alone} models that a tool loads by itself. They are in the records.")
     return "\n\n".join([_aligned(("tool", *HEADER), [(c.task, *c.cells) for c in found]), "\n".join(below)])
@@ -202,8 +208,8 @@ def _plain(text: str, found: Iterable[Choice]) -> str:
     return re.sub(r"\[[^]]*\]\((\S+?)\)", r"\1", text)
 
 
-def _wrapped(text: str) -> str:
-    return textwrap.fill(text, LINE_WIDTH, break_long_words=False, break_on_hyphens=False)
+def _wrapped(text: str, indent: str = "") -> str:
+    return textwrap.fill(text, LINE_WIDTH, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
 
 
 def _aligned(header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:

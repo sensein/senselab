@@ -2,7 +2,8 @@
 
 `judge` reads one backend's tool and models under a policy; `plan_refusals` does so for each node of a placed plan, and
 `refuse` raises what it found. A model is `non-commercial` when its license forbids commercial use, and `unknown` when
-it has no license record, its terms are unclear, or its license sets conditions on use. A backend is `non-commercial`
+it has no license record, nobody states its terms, or its license sets conditions on use. Its training data never
+decides. A backend is `non-commercial`
 when a package of its env forbids commercial use.
 """
 
@@ -57,11 +58,11 @@ def terms_of(ref: ModelRef) -> str:
     return ref.id
 
 
-def _stated(model: ResolvedModel, unclear: str | None) -> str:
+def _stated(model: ResolvedModel) -> str:
     """Return what is known of the license of `model`, for a person to read."""
     record = model.license
     if record is not None:
-        return f"license {record.expression}; {unclear or record.source}"
+        return f"license {record.expression}; {record.source}"
     card = card_license(model.ref.id, model.identity) if model.ref.source == "hf" else None
     said = "" if card is None else f"; the model's card says {card}, which senselab has not checked"
     return f"senselab has no license record of it{said}"
@@ -113,16 +114,15 @@ def judge_models(
     ):
         refused.append(Refusal(None, why))
     for subject, each in models.items():
-        unclear = catalogue.unclear(each)
-        kind = license_class(each.license, unclear)
+        kind = license_class(each.license)
         entry = None if kind is None else policy.accepted_by(each.ref.id, kind)
         if entry is not None:
             accepted[each.ref.id] = entry
         elif kind is not None:
-            stated = f"{_stated(each, unclear)}. Terms: {terms_of(each.ref)}"
+            stated = f"{_stated(each)}. Terms: {terms_of(each.ref)}"
             if kind != UNKNOWN:
                 held = f"{kind} terms"
-            elif unclear is None and each.license is not None and sets_conditions(each.license.expression):
+            elif each.license is not None and sets_conditions(each.license.expression):
                 held = "conditions on use"
             else:
                 held = "unclear terms"

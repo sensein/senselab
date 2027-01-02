@@ -7,7 +7,6 @@ from typing import Any
 import numpy
 import pytest
 import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401 - declares the backend
-from senselab._api.call import ApiError
 from senselab.multimodal.frames import StubFrames
 from senselab.video.found_faces import Face, State
 from senselab.video.tasks.face_boxes import yunet as worker
@@ -71,18 +70,16 @@ def test_every_face_is_a_row_with_its_box_in_the_video() -> None:
 
 
 @logic
-def test_the_model_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> None:
-    """The refusal names it and the backend that runs without, and not the model of the embeddings."""
+def test_the_model_is_planned_without_permission_for_the_pictures_it_was_trained_on(tmp_path: Path) -> None:
+    """The plan names it, and not the model of the embeddings."""
     video = synth_video(tmp_path / "one.avi", frames=2)
     whole = Intervals(start_ns=[0], end_ns=[STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
     [spec] = [b for b in REGISTRY.backends(TASK) if b.name == "yunet"]
     yunet = packaged().catalogue.backend_entry(spec)
     assert yunet is not None
-    with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
-        sl.video.face_boxes(video, whole, model=f"{yunet.id}@{yunet.revision}")
-    assert refused.value.envelope.code == "license_refused"
-    assert "Allowed for video.face_boxes: metrika-labs/FaceDetector-medium (metrika), " in str(refused.value)
-    assert 'accept={"opencv/face_detection_yunet"}' in str(refused.value).splitlines()[-1]
+    call = sl.video.FaceBoxes(model=f"{yunet.id}@{yunet.revision}").call(video, whole)
+    planned = sl.plan(call, config=sl.RunConfig())
+    assert not planned.refusals and "restricted for opencv/face_detection_yunet (" in planned.training_text
 
 
 @logic

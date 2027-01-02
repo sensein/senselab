@@ -74,7 +74,7 @@ for _task in (STEM, READ, EMBED, USE, HEAR, TWIN, JOIN, TAGGED, NAMED, SPLIT, EV
             load_stub={},
         )
     )
-CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+CATALOGUE = Catalogue.load("format: catalogue@3.0\nentries: []\n")
 FAKE_CLOSE = IdentityPolicy(
     name="content-keys-close",
     types={"embedding@1": TypeHasher(canonical="quantised", precision={"vector": Grid(step=1.0, relative=0.0)})},

@@ -18,7 +18,7 @@ from senselab_core.kernel._base import held_npy_digest
 from senselab_core.kernel.identity import ExecutionContext, ModelIdentity, OutputIdentity
 from senselab_core.runtime.vocabulary import core_vocabulary
 
-CONTEXT_FORMAT = "execution-context@4.4"
+CONTEXT_FORMAT = "execution-context@4.5"
 """The format of an execution context as a record holds it."""
 ARRAY_TAG = ARRAY_TOKEN
 """The reserved key of an encoded array: `{"$array": <sha256 of its canonical .npy>}`."""
@@ -51,7 +51,7 @@ def output_identity(outputs: Mapping[str, object]) -> OutputIdentity:
 
 
 def context_record(context: ExecutionContext) -> dict[str, object]:
-    """Return `context` as an `execution-context@4.4` record: its format tag and its fields."""
+    """Return `context` as an `execution-context@4.5` record: its format tag and its fields."""
     return {"format": CONTEXT_FORMAT, **context.model_dump(mode="json")}
 
 

@@ -2274,10 +2274,8 @@ class audio:
               only moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test
               set 3 of MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).
             - English only, and trained on podcasts. Tried on no children.
-            - The default model is refused until you allow it: its card gives MIT, but it was trained on
-              MSP-Podcast, whose academic agreement allows non-commercial research only. To allow it:
-              `allowed = {"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"}`, then
-              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.
+            - The card of the default model gives MIT. It was trained on MSP-Podcast, whose academic
+              agreement allows non-commercial research only.
             - Do not read low values in speech affected by a speech or voice disorder as feelings. A sibling
               of this model, which names emotions, called 69 to 82 % of the less intelligible read speech of
               people with Parkinson's disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to
@@ -14991,9 +14989,9 @@ class video:
             - A face on a poster, a screen or a photograph in the room is a face.
             - A box need not be a face: in 2 of the 30 photographs one was not, and in 1 of them it was the
               largest. Look at `face_score`.
-            - The cards of both models point to training data with non-commercial terms, so both are refused
-              until you allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of
-              photographs collected from the web; which of them trained this file is not stated.
+            - The training data of both models has restricted terms. The authors of SFace name
+              CASIA-WebFace, VGGFace2, and MS1MV2, sets of photographs collected from the web; which of them
+              trained this file is not stated.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
               instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
@@ -15171,9 +15169,8 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - `retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights
-              of `retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures
-              with non-commercial terms.
+            - `retinaface` is refused until you allow it, as nobody states terms for its weights. It and
+              `yunet` were trained on WIDER FACE, pictures with non-commercial terms.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
               instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
@@ -15480,11 +15477,8 @@ class video:
               changed output layer and reports an F1 of 0.54 over children and adults together, not split by
               age, with wrongly found faces removed by hand
               (https://eprints.whiterose.ac.uk/id/eprint/240736/).
-            - `emotieff` is refused until you allow it: its repository states Apache-2.0, but it was trained
-              on AffectNet, whose agreement allows non-commercial research only, and on VGGFace2. To allow
-              it: put
-              `https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx`
-              in `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={...})))`.
+            - `emotieff` has the license Apache-2.0, and was trained on AffectNet, whose terms allow
+              research only, and on VGGFace2.
             - `emotieff` gives the numbers of EmotiEffLib's own code: on 30 public portraits of adults,
               probabilities, `valence`, and `arousal` differed from it by less than 0.000001 on a CPU and
               0.001 on a GPU.

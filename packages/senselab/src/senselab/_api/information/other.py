@@ -392,9 +392,8 @@ ABOUT: dict[str, About] = {
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
             CAMERAS,
-            "`retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights of "
-            "`retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures with "
-            "non-commercial terms.",
+            "`retinaface` is refused until you allow it, as nobody states terms for its weights. It and `yunet` were "
+            "trained on WIDER FACE, pictures with non-commercial terms.",
         ),
         backends={
             "metrika": "The default: Metrika's FaceDetector Medium, on a GPU or the CPU. Apache 2.0, no permission; "
@@ -578,8 +577,8 @@ ABOUT: dict[str, About] = {
             "the tips of the feet, and a guess of the depth. Its scores stay high where it is wrong.",
             "rtmw": "133 points of body, feet, face, and hands, and the closest to the labels. Choose it for hands, "
             "face, or toes, and for people who overlap or are not upright. It is about ten times slower than "
-            "`movenet`. Refused until you allow it: labels it was trained on are for research and non-commercial use "
-            "only.",
+            "`movenet`. The labels of COCO-WholeBody, which it was trained on, are for research and non-commercial "
+            "use only.",
         },
         example=CODE_EXAMPLES["video.body_pose"],
     ),
@@ -769,9 +768,8 @@ ABOUT: dict[str, About] = {
             "A face on a poster, a screen or a photograph in the room is a face.",
             "A box need not be a face: in 2 of the 30 photographs one was not, and in 1 of them it was the largest. "
             "Look at `face_score`.",
-            "The cards of both models point to training data with non-commercial terms, so both are refused until you "
-            "allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of photographs collected "
-            "from the web; which of them trained this file is not stated.",
+            "The training data of both models has restricted terms. The authors of SFace name CASIA-WebFace, VGGFace2, "
+            "and MS1MV2, sets of photographs collected from the web; which of them trained this file is not stated.",
         ),
         backends={"sface": "The only backend: OpenCV's YuNet and SFace, on the CPU."},
         example=CODE_EXAMPLES["video.face_embeddings"],
@@ -813,11 +811,8 @@ ABOUT: dict[str, About] = {
             "study of home video used a related EfficientNet-B0 with a changed output layer and reports an F1 of 0.54 "
             "over children and adults together, not split by age, with wrongly found faces removed by hand "
             "(https://eprints.whiterose.ac.uk/id/eprint/240736/).",
-            "`emotieff` is refused until you allow it: its repository states Apache-2.0, but it was trained on "
-            "AffectNet, whose agreement allows non-commercial research only, and on VGGFace2. To allow it: put "
-            "`https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/"
-            "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx` in "
-            "`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={...})))`.",
+            "`emotieff` has the license Apache-2.0, and was trained on AffectNet, whose terms allow research only, and "
+            "on VGGFace2.",
             "`emotieff` gives the numbers of EmotiEffLib's own code: on 30 public portraits of adults, probabilities, "
             "`valence`, and `arousal` differed from it by less than 0.000001 on a CPU and 0.001 on a GPU.",
             "`pyfeat` is licensed for noncommercial research only. It is the default.",

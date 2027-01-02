@@ -84,7 +84,7 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         "pkg": license_record("MIT", source="lock", verified={"date": "2026-11-02", "how": "pep639"}, gated=False)
     }
     previous = use_packaged(
-        Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _this_interpreter, REGISTRY, lambda _: records)
+        Packaged(Catalogue.load("format: catalogue@3.0\nentries: []\n"), _this_interpreter, REGISTRY, lambda _: records)
     )
     yield
     use_packaged(previous)

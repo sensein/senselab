@@ -98,7 +98,7 @@ def _no_env(backend: BackendSpec, profile: ExecutionProfile, device: str) -> Env
 def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Plans read the toy registry; the cache is here."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _no_env, REGISTRY))
+    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@3.0\nentries: []\n"), _no_env, REGISTRY))
     yield
     use_packaged(previous)
 

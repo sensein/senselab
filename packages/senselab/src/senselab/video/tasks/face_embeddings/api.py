@@ -86,9 +86,8 @@ class FaceEmbeddings:
     Limit: a box need not be a face. In 2 of the 30 photographs a box was found that is no face, and in 1 of them it was
     the largest. Look at `face_score`.
 
-    Limit: the cards of both models point to training data with non-commercial terms, so both are refused until you
-    allow them. Which data trained this file of SFace is not stated; the authors' repository names CASIA-WebFace,
-    VGGFace2 and MS1MV2, sets of photographs collected from the web.
+    Limit: the training data of both models has restricted terms. Which data trained this file of SFace is not stated;
+    the authors' repository names CASIA-WebFace, VGGFace2, and MS1MV2, sets of photographs collected from the web.
 
     Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
     """

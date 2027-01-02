@@ -111,7 +111,7 @@ def stand_ins(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Registry]:
     """The runtime reads the stand-in registry, and calls run on a pool served in this process."""
     root = tmp_path_factory.mktemp("direct")
     registry = _stand_ins()
-    catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+    catalogue = Catalogue.load("format: catalogue@3.0\nentries: []\n")
     previous = use_packaged(Packaged(catalogue, _this_interpreter, registry, mit_lock_records))
     try:
         with pytest.MonkeyPatch.context() as patch:

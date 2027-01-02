@@ -212,13 +212,23 @@ result records the ones it ran. A license policy treats them as it does the main
 senselab ships all of them, and a run refuses some until you allow them. The rule is about the terms of the weights or
 the tool:
 
-- **It runs** when a license is stated that allows commercial use. If the training data is not named, that is no reason
-  to refuse.
+- **It runs** when a license is stated that allows commercial use.
 - **It is refused as `"non-commercial"`** when the license forbids commercial use. This holds for a tool too, such as
   openSMILE.
 - **It is refused as `"unknown"`** when there is no license, when statements contradict each other, or when the terms
-  cannot be found. The same holds when a license is stated, but the publisher itself names training data with
-  non-commercial terms. A model of your own that senselab has no record of is unknown too.
+  cannot be found. A model of your own that senselab has no record of is unknown too.
+
+The **training data** of a model never refuses it. What is known of it stands beside the license in the list of a tool's
+models, on the pages, in `sl.describe`, and in the record of a run, in one of four words:
+
+- `open`: every data set named may be used for any purpose, by its stated terms.
+- `restricted`: at least one data set does not allow that, such as one for research only. Its terms and their address
+  follow.
+- `partly known`: some data is named, or named without terms. What is missing follows.
+- `unknown`: nobody names the data. This holds for a model that senselab has no record of, too.
+
+Whether terms of training data bind a model trained on it is not settled; senselab shows them and leaves it to you. A
+plan names once, in one line, the models whose training data is not `open`, and runs.
 
 The models and tools refused today, with the reason and the line that allows each, are listed in the
 [model reference](api/senselab/reference/models.html#refused-by-default). This shows you the terms; whether your use meets

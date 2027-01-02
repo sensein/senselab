@@ -94,6 +94,7 @@ from senselab_core.runtime.site_placement import (
     current_values,
     load_overrides,
 )
+from senselab_core.runtime.training_data import training_line
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.executor import UpstreamRef
@@ -649,6 +650,21 @@ class Plan:
         refuse(self._run_config, self.refusals)
 
     @property
+    def training_text(self) -> str:
+        """One line that names the plan's models whose training data is restricted, partly known or unknown, by kind.
+
+        It is empty when there is none, and refuses nothing.
+        """
+        catalogue = packaged().catalogue
+        found: list[ResolvedModel] = []
+        for node in self.graph.nodes:
+            own = self.logical.models[node.id]
+            found += [] if own is None else [own]
+            refs = map(ModelRef.parse, (self.placement.nodes[node.id].companions or {}).values())
+            found += [ResolvedModel(ref=ref, identity=ref.ref) for ref in refs]
+        return training_line((m.ref.id, catalogue.training_data_of(m)) for m in found)
+
+    @property
     def missing_text(self) -> str:
         """What this plan needs that is not on this computer when it runs offline, and how to fetch it; else empty."""
         return "" if self.execution is None else missing_text(self, self.execution)
@@ -734,6 +750,7 @@ class Plan:
             empty=not self.manifest.rows,
             not_given=not_given_lines(self.not_given, len(self.manifest.rows)),
             refused=self.refusal_text,
+            training=self.training_text,
         )
         profile = self.execution
         if profile is None:
@@ -1014,6 +1031,8 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     records = () if dataset is None or not planned.not_given else dataset.records()
     unread = sorted({name for record in records for name in record.inputs} - read)
     warn_left_out(planned.not_given, len(planned.manifest.rows), unread)
+    if said := planned.training_text:
+        logger.warning("%s", said)
     return planned
 
 

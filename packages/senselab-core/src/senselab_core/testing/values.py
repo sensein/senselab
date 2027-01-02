@@ -925,7 +925,7 @@ def _register_catalogue_samples() -> None:
         ],
         invalid_updates=[
             {"entries": (_catalogue_entry(), _catalogue_entry())},
-            {"format": "catalogue@3.0"},
+            {"format": "catalogue@4.0"},
         ],
     )
 

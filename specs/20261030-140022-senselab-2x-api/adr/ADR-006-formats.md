@@ -1070,3 +1070,18 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   without one; a catalogue of a user may leave both out.
 - The member is a plain string. A key, a plan hash, a run config, and a pipeline's setting see what they see for the
   same text written by hand. Names and texts are in none of them.
+
+## Amendment 2027-01-02: what a model was trained on (#1371)
+
+- **`catalogue@3.0`** (major; `catalogue@2` retired, refused with `CatalogueFormatRetired`). `unclear` is gone: the license
+  of the weights alone decides whether a model is refused. `training_data` is new: `{known, datasets, restricted, note,
+  source, verified}`. `known` is `open`, `restricted`, `partly`, or `unknown`; each of `restricted` is `{name, terms,
+  link}`; `verified` is `{date, how: read}`, with no other way than reading. The words agree with the rest of the entry: one
+  is `restricted` when it names a restricted data set, `unknown` when it names none, and `partly` with a note of what is
+  missing. A contract test of the packaged catalogue fails for an entry without it; in a catalogue of a user it may be left
+  out and counts as `unknown`.
+- `execution-context@4.5` adds `model_terms`: for each model of the call, companions included, its license and what is known
+  of its training data, in the words the lists and the pages use. It is not fingerprinted. A record written before has none.
+- `senselab-tasks@3` (`tasks.json` of the docs site) has `training_data` of a model and of a companion in place of a model's
+  `unclear`.
+- Training data is in no key and no plan hash.

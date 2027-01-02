@@ -101,7 +101,7 @@ for _task in (SCORE, AUDIO, TEXTY):
 for _task in (ALONE_TEXT, ALONE_AUDIO):
     REGISTRY.add_backend(_backend(_task, batch_invariant=False, output_affecting=("batch_formation",)))
 SERVED = _backend(SCORE, "served", Env.server("s"), ServerConfig(settings={}))
-CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+CATALOGUE = Catalogue.load("format: catalogue@3.0\nentries: []\n")
 HOST = HardwareInfo(
     cpu_count=4,
     memory_bytes=2**33,

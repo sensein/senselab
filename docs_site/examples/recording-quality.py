@@ -17,7 +17,7 @@ telephone = hf_hub_download(
     repo_type="dataset",
     revision="427e01a65937e8b0996a038afb9178a8ea3b8332",
 )
-# The terms of the Brouhaha model are unclear, so senselab asks you to allow it.
+# The license of the Brouhaha model puts conditions on its use, so senselab asks you to allow it.
 sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"pyannote/brouhaha"})))
 frames = sl.audio.scene_quality(noisy).outputs["frames"]
 summary = sl.signal.summarize(frames, stats=["mean"]).outputs["summary"]

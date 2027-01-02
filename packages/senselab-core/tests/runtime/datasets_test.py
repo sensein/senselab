@@ -277,7 +277,7 @@ def test_same_pipeline_runs_on_layout_and_frame(tmp_path: Path) -> None:
     on_frame = from_frame(frame, id_column="id", entities=list(rows[0].entities))
     assert _ids(on_frame) == _ids(bids) and on_frame.entities() == bids.entities()
     call = TaskCall.model_validate({"task": HEAR.name, "inputs": {}}, context={"registry": REGISTRY})
-    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _no_env, REGISTRY))
+    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@3.0\nentries: []\n"), _no_env, REGISTRY))
     try:
         one, one_manifest = resolve(call, bids, config=RunConfig())
         two, two_manifest = resolve(call, on_frame, config=RunConfig())
@@ -468,7 +468,7 @@ def test_pandas_and_datasets_are_not_imported_by_the_adapters() -> None:
 @pytest.fixture
 def packaged() -> Iterator[None]:
     """This module's registry and an empty catalogue for the length of a test."""
-    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _no_env, REGISTRY))
+    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@3.0\nentries: []\n"), _no_env, REGISTRY))
     yield
     use_packaged(previous)
 
