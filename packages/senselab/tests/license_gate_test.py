@@ -52,6 +52,7 @@ UNKNOWN = {
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
     "py-feat/retinaface_r34",
+    "nvidia/gliner-PII",
     "speechbrain/sepformer-wham16k-enhancement",
     "superb/wav2vec2-base-superb-er",
 }
