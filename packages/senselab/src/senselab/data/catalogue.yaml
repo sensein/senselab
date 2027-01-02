@@ -461,7 +461,7 @@ entries:
   default_for: [text.pii_spans, text.judge_masking]
   why_default:
     text.pii_spans:
-      why: Its license is Apache-2.0 and it needs no sign-up; no other model here runs without an NVIDIA GPU.
+      why: Its license is Apache-2.0 and it needs no sign-up. Without an NVIDIA GPU, `https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl` (`SpacyEnglishLarge`, backend `presidio`) runs; it finds no organizations or health conditions.
     text.judge_masking:
       why: Its license is Apache-2.0 and it needs no sign-up; no other model here does this task without an NVIDIA GPU.
   # 4-bit weights in every config group; what is not quantized, and the activations, in the config's dtype, bfloat16.

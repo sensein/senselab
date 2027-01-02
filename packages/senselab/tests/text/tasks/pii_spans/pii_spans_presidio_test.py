@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from senselab._api.information import ABOUT
 from senselab.text.tasks.pii_spans import presidio as worker
-from senselab.text.tasks.pii_spans import presidio_backend  # noqa: F401 - declares the backend
+from senselab.text.tasks.pii_spans import presidio_backend
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import TextSpans
@@ -157,13 +157,13 @@ def test_the_backend_is_isolated_on_the_cpu_and_the_page_says_what_it_does_not_f
     """It runs in its own env with its worker placed, and the page states its coverage."""
     spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "presidio")
     assert (spec.models, spec.devices, spec.env.kind, spec.env.name) == (
-        (worker.MODEL_ID,),
+        (presidio_backend.MODEL_ID,),
         ("cpu",),
         "isolated",
         "presidio",
     )
     assert spec.worker in spec.worker_sources
-    assert worker.MODEL_ID in sl.text.pii_spans.models.SpacyEnglishLarge
+    assert presidio_backend.MODEL_ID in sl.text.pii_spans.models.SpacyEnglishLarge
     about = ABOUT["text.pii_spans"]
     assert "en_core_web_lg" in about.backends["presidio"]
     assert "The `presidio` backend finds no organizations or health conditions" in " ".join(about.limits)

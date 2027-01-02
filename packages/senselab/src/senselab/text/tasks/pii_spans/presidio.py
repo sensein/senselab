@@ -23,7 +23,6 @@ from senselab.url_weights import url_weights
 __all__ = [
     "COVERED",
     "ENTITY_MAP",
-    "MODEL_ID",
     "OVERLAP_CHARACTERS",
     "THRESHOLD",
     "WINDOW_CHARACTERS",
@@ -35,11 +34,6 @@ __all__ = [
     "windows",
 ]
 
-MODEL_ID = (
-    "https://github.com/explosion/spacy-models/releases/download/"
-    "en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl"
-)
-"""The release wheel of the pipeline, a file at a URL."""
 PIPELINE_FOLDER = "en_core_web_lg/en_core_web_lg-3.8.0"
 """The folder of the pipeline inside the wheel."""
 WORKER_MODULE = "senselab.text.tasks.pii_spans.presidio"
