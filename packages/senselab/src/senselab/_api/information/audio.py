@@ -581,6 +581,33 @@ ABOUT: dict[str, About] = {
             "clearvoice": "MossFormer2_SS_16K at 16 kHz, in the ClearVoice environment; two voices per recording.",
         },
     ),
+    "audio.convert_voice": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "source": "The speech to convert, mono at 16 kHz.",
+            "references": "One or more recordings of the target speaker, each mono at 16 kHz.",
+        },
+        outputs={
+            "converted": Output(
+                measures="Made speech: the content of the source in a voice like that of the references.",
+                units="Audio samples at 16 kHz, the model's rate, between -1 and 1; their level is the model's.",
+                resolution="The length, rate, and clock of `source`.",
+            )
+        },
+        use="Studies of voice and speaker, and hearing the same words in another voice.",
+        limits=(
+            "It makes speech in another person's voice: you need the consent of that person.",
+            "Words, timing, and emotion may change.",
+            "It does not make a speaker anonymous: the timing and manner of the source can remain.",
+            "It says nothing about how close the voice is; its accuracy is not evaluated.",
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "Each reference needs 25 ms or more, and all of them at most 10 minutes. Silence in them is used too.",
+        ),
+        backends={
+            "knn-vc": "kNN-VC: WavLM-Large features matched in the references, made sound by HiFi-GAN, on the host; "
+            "long recordings in 30 s windows.",
+        },
+    ),
     "audio.scene_quality": About(
         questions=("recording-quality",),
         inputs={

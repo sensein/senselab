@@ -186,8 +186,9 @@ rows:
   status: same
 - area: Voice cloning and speech synthesis
   1x: clone_voices (Coqui kNN-VC)
-  tasks: []
-  status: not planned yet
+  tasks: [audio.convert_voice]
+  status: partial
+  note: One source and one or more references, with kNN-VC, the model 1.x ran through Coqui by default with that choice. The other Coqui voice-conversion models (FreeVC, OpenVoice) are not carried, references are not trimmed of silence, and accuracy is not evaluated.
 - area: Voice cloning and speech synthesis
   1x: SPARC voice conversion
   tasks: []

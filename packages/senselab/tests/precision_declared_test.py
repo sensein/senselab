@@ -35,6 +35,7 @@ DECLARED = {
     "audio.classify/transformers": CONV,
     "audio.classify/yamnet": {"cpu": FULL},
     "audio.vocal_affect/transformers": CONV,
+    "audio.convert_voice/knn-vc": {"cuda": "float32/tf32-conv", "cpu": FULL},
     "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
     "audio.enhance/clearvoice": {"cuda": FULL, "cpu": FULL},
     "audio.separate/clearvoice": {"cuda": FULL, "cpu": FULL},

@@ -267,6 +267,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Sequenced": _regular_series,
     "Recording": _recording,
     "Audio": wire_audio,
+    "list[Audio]": lambda item, port: [wire_audio(item, f"{port}{i}") for i in range(2)],
     "Video": _video,
     "Text": _text,
     "list[Text]": lambda item, port: [_text(item, port)],

@@ -42,6 +42,8 @@ UNKNOWN = {
     "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
     "Qwen/Qwen3-Embedding-0.6B",
     "microsoft/harrier-oss-v1-270m",
+    "https://github.com/bshall/knn-vc/releases/download/v0.1/prematch_g_02500000.pt",
+    "https://github.com/bshall/knn-vc/releases/download/v0.1/g_02500000.pt",
     "Tau-J/RTMPose",
     "akhaliq/RetinaFace-R50",
     "j-hartmann/emotion-english-distilroberta-base",
@@ -64,6 +66,7 @@ REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [
     (name, "unknown") for name in sorted(UNKNOWN)
 ]
 DEFAULTS = {
+    "audio.convert_voice",
     "audio.scene_quality",
     "audio.turn_taking",
     "audio.vocal_affect",

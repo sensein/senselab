@@ -86,6 +86,7 @@ import senselab.audio.tasks.vocal_affect.transformers_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.enhancement.clearvoice_backend
 import senselab.audio.tasks.separation.clearvoice_backend
+import senselab.audio.tasks.voice_conversion.knn_vc_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.speech_probability.silero_backend
 import senselab.audio.tasks.word_consensus.consensus
@@ -2321,6 +2322,120 @@ class audio:
             min_length_s=min_length_s,
             backend_params=backend_params,
         )(audio, spans)
+
+    class ConvertVoice(ConfiguredTask):
+        """Give the speech of `source` in the voice of `references`, recordings of one other speaker.
+
+        The configured, immutable task audio.convert_voice v1 (transform): source, references -> converted.
+        `help(senselab.audio.convert_voice)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.convert_voice"
+
+        class _Models(Models):
+            KNNVC: str
+            KNNVCPlain: str
+
+        models = _Models("audio.convert_voice")
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.ConvertVoice":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            source: Audio | str | PathLike[str],
+            references: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "source": source,
+                    "references": references,
+                },
+            )
+
+        def __call__(
+            self,
+            source: Audio | str | PathLike[str],
+            references: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "source": source,
+                    "references": references,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @with_models(ConvertVoice.models)
+    @staticmethod
+    @checked("audio.convert_voice")
+    def convert_voice(
+        source: Audio | str | PathLike[str],
+        references: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give the speech of `source` in the voice of `references`, recordings of one other speaker.
+
+        Limits:
+            - It makes speech in another person's voice: you need the consent of that person.
+            - Words, timing, and emotion may change.
+            - It does not make a speaker anonymous: the timing and manner of the source can remain.
+            - It says nothing about how close the voice is; its accuracy is not evaluated.
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - Each reference needs 25 ms or more, and all of them at most 10 minutes. Silence in them is
+              used too.
+
+        Args:
+            source: The speech to convert, mono at 16 kHz.
+            references: One or more recordings of the target speaker, each mono at 16 kHz.
+
+        Outputs:
+            converted: Made speech: the content of the source in a voice like that of the references.
+
+        `senselab.describe("audio.convert_voice")` has every setting, with its default and range.
+
+        Run `audio.ConvertVoice` on the inputs: exactly `audio.ConvertVoice(model, **params)(...)`.
+        """
+        return _audio_ConvertVoice(
+            model,
+            backend_params=backend_params,
+        )(source, references)
 
     class WordConsensus(ConfiguredTask):
         """Make one transcript of several recognizers' `transcripts` of one recording, and say how far they
@@ -16149,6 +16264,7 @@ _audio_Align = audio.Align
 _audio_Augment = audio.Augment
 _audio_Backchannels = audio.Backchannels
 _audio_Classify = audio.Classify
+_audio_ConvertVoice = audio.ConvertVoice
 _audio_Diarize = audio.Diarize
 _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
@@ -16267,6 +16383,7 @@ _audio_align = audio.align
 _audio_augment = audio.augment
 _audio_backchannels = audio.backchannels
 _audio_classify = audio.classify
+_audio_convert_voice = audio.convert_voice
 _audio_diarize = audio.diarize
 _audio_embedding_centre = audio.embedding_centre
 _audio_embedding_mean = audio.embedding_mean

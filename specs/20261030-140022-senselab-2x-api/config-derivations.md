@@ -5926,3 +5926,25 @@ would hold a mask of 2 x 32768 x 32768 values before any hidden state. Models wi
 
 `google/embeddinggemma-2: 8192`: its card gives one context of 8192 tokens for every input, and no file of the
 repository states it (`text_config.max_position_embeddings` is 262144, the tokenizer sets no limit).
+
+## packages/senselab/src/senselab/data/task_settings/convert_voice.yaml
+
+### neighbours
+
+4 is the `topk` of the authors' `matcher.py` and of Coqui's config, which 1.x ran.
+
+### window_s
+
+30 s bounds one pass of WavLM, whose attention grows with the square of the length. A shorter recording is run
+whole, as the authors run it.
+
+### context_s
+
+2 s of audio are read on each side of a window and dropped from its output, far past the reach of the vocoder's
+convolutions.
+
+### max_reference_s
+
+600 s bounds the matching pool: 30,000 frames of 1,024 numbers, 123 MB, and one window of the source matched
+against it takes about 200 MB more. The authors' README says that quality gains diminish beyond 5 minutes of
+reference speech.

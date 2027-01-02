@@ -1,0 +1,7 @@
+# The settings of audio.convert_voice. Derivations:
+# specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+format: convert-voice-settings@1.0
+neighbours: 4
+window_s: 30
+context_s: 2
+max_reference_s: 600

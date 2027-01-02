@@ -53,6 +53,10 @@ POSE_MODELS = (
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 FRCRN_MODEL = "alibabasglab/FRCRN_SE_16K"
 SEPARATE_MODEL = "alibabasglab/MossFormer2_SS_16K"
+KNN_VC_RELEASE = "https://github.com/bshall/knn-vc/releases/download/v0.1"
+CONVERT_VOICE_MODELS = tuple(
+    f"{KNN_VC_RELEASE}/{name}.pt" for name in ("prematch_g_02500000", "g_02500000", "WavLM-Large")
+)
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = (
     "nvidia/diar_sortformer_4spk-v1",
@@ -147,6 +151,7 @@ def test_packaged_catalogue_loads() -> None:
             ENHANCE_MODEL,
             FRCRN_MODEL,
             SEPARATE_MODEL,
+            *CONVERT_VOICE_MODELS,
             SCENE_QUALITY_MODEL,
             LOCALIZE_MODEL,
             GLIMMER_MODEL,
@@ -197,6 +202,8 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.entry(FRCRN_MODEL).backends == ("clearvoice",)
     assert catalogue.entry(FRCRN_MODEL).license.expression == "Apache-2.0"
     assert catalogue.default("audio.separate").id == SEPARATE_MODEL
+    assert [catalogue.entry(m).license.commercial_use for m in CONVERT_VOICE_MODELS] == ["yes"] * 3
+    assert catalogue.default("audio.convert_voice").id == CONVERT_VOICE_MODELS[0]
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.commercial_use == "unknown"
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.gated
     assert catalogue.default("audio.scene_quality").id == SCENE_QUALITY_MODEL

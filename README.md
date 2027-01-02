@@ -101,7 +101,9 @@ the first release: use WSL 2 there.
   probability of speech in each 32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (FRCRN, in the ClearVoice env, or SepFormer, in the SpeechBrain env), with the
   residual when asked, and `audio.separate` gives the two voices of overlapping speech as two channels of one
-  audio (MossFormer2_SS_16K, in the ClearVoice env); `audio.scene_quality` gives a row per model
+  audio (MossFormer2_SS_16K, in the ClearVoice env); `audio.convert_voice` makes the speech of one recording sound
+  like the speaker of reference recordings (kNN-VC, on the host, for use with that person's consent and once you
+  accept its license; its accuracy is not evaluated); `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
   audio on the video's clock (PyAV, in its own env). `video.track_people` finds the people in a video and follows each

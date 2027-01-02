@@ -67,6 +67,7 @@ for_children:
 - text.pii_spans
 not_for_children:
 - audio.backchannels
+- audio.convert_voice
 - audio.diarize
 - audio.embedding_centre
 - audio.embedding_mean
@@ -118,6 +119,9 @@ memory_faults: [ResourceExhausted, ResourceFault, OutOfMemoryError, VllmOutOfMem
 
 # What the page says of a tool, named by its task or its file, that is not run as the others are.
 notes:
+  audio.convert_voice: >-
+    It is given each recording as both the source and the references, since the recordings here give no second speaker.
+    The result says that it runs, not that a voice was changed.
   audio.align: >-
     The recordings made by senselab have no words, and the transcript is what Whisper heard in them, such as a single
     syllable or a full stop. A refusal of such a transcript says nothing about speech. The aligners also refuse what is
@@ -202,6 +206,7 @@ producers:
 # makes the tool run on made-up values alone; else a producer. By the type of the port, unless the port has its own.
 types:
   Audio: recording
+  list[Audio]: recording
   Video: recording
   Text: recording
   RegularSeries: recording

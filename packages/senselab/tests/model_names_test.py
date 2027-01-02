@@ -34,6 +34,7 @@ __all__ = ["stand_in"]
 NAMES = {
     "audio.align": ["Qwen3ForcedAligner", "MMS", "PaskettiPhonetic"],
     "audio.classify": ["AST", "Wav2Vec2Emotion", "YAMNet"],
+    "audio.convert_voice": ["KNNVC", "KNNVCPlain"],
     "audio.diarize": ["PyannoteCommunity1", "SortformerV1", "StreamingSortformerV2"],
     "audio.embeddings": ["ECAPA", "Wav2Vec2Base", "WhisperLargeV3"],
     "audio.enhance": ["SepFormer", "FRCRN"],

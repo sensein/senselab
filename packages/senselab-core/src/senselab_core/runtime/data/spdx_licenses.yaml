@@ -155,6 +155,15 @@ groups:
   attribution: true
   ids: [LicenseRef-none-stated]
 - derivation: >-
+    The LICENSE of bshall/knn-vc: the MIT text whose notice clause also asks the user to think about copyright of
+    software at the first download. Commercial use is allowed and the notice is kept; the added clause is a condition
+    on use (`use_conditions`).
+  commercial_use: true
+  copyleft: none
+  attribution: true
+  use_conditions: true
+  ids: [LicenseRef-MIT-knn-vc]
+- derivation: >-
     The BabyHuBERT License v1.0 (https://osf.io/b79v4), modelled on RAIL-M: its Attachment A forbids commercial use,
     surveillance and other harmful use, says that the model was neither designed nor validated for clinical use, and
     paragraph 4 carries these restrictions to every model built on it. A commercial use that shares its benefits is to

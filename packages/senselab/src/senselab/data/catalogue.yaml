@@ -327,6 +327,46 @@ entries:
     source: alibabasglab/MossFormer2_SS_16K README.md at 407cb030cd66340918ebb6c8cc63b18f8592cdbe
     verified: {date: 2027-01-01, how: hf-card}
     gated: false
+- id: https://github.com/bshall/knn-vc/releases/download/v0.1/prematch_g_02500000.pt
+  name: KNNVC
+  gives: speech in the voice of reference recordings, from a vocoder trained on matched features
+  revision: f924c7632c6eaf99004386d62293e124419e33582573552a6ae976eb88ed2dd5
+  tasks: [audio.convert_voice]
+  backends: [knn-vc]
+  stacks: [transformers]
+  default_for: [audio.convert_voice]
+  why_default:
+    audio.convert_voice:
+      why: Its license is MIT with one added condition and it needs no sign-up; it is the vocoder its authors recommend, and no other model here does this task.
+  license:
+    expression: LicenseRef-MIT-knn-vc
+    source: LICENSE of https://github.com/bshall/knn-vc at c616845c4e309e24d5927f15adbdf277a3d65358, the MIT text with one condition added, to think about copyright of software at the first download; the file is a weight file of release v0.1 of the repository and states no other license. Trained on LibriSpeech (open, CC BY 4.0)
+    verified: {date: 2027-01-02, how: manual}
+    gated: false
+- id: https://github.com/bshall/knn-vc/releases/download/v0.1/g_02500000.pt
+  name: KNNVCPlain
+  gives: speech in the voice of reference recordings, from a vocoder trained on unmatched features
+  revision: f98b760e0e5fd0019cffd3a9d22bab5c4c2fe38491532d7680a8ad07eaf3e8dd
+  tasks: [audio.convert_voice]
+  backends: [knn-vc]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: LicenseRef-MIT-knn-vc
+    source: LICENSE of https://github.com/bshall/knn-vc at c616845c4e309e24d5927f15adbdf277a3d65358, the MIT text with one condition added, to think about copyright of software at the first download; the file is a weight file of release v0.1 of the repository and states no other license. Trained on LibriSpeech (open, CC BY 4.0)
+    verified: {date: 2027-01-02, how: manual}
+    gated: false
+- id: https://github.com/bshall/knn-vc/releases/download/v0.1/WavLM-Large.pt
+  revision: 6fb4b3c3e6aa567f0a997b30855859cb81528ee8078802af439f7b2da0bf100f
+  tasks: []
+  backends: []
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: MIT
+    source: LICENSE of https://github.com/microsoft/unilm at 0ad33e0acf97e7228e48be23d7a57882f7dc698a, whose wavlm folder holds WavLM-Large; the file is the copy in release v0.1 of https://github.com/bshall/knn-vc. Trained on Libri-Light, GigaSpeech (its terms are for non-commercial use), and VoxPopuli
+    verified: {date: 2027-01-02, how: manual}
+    gated: false
 - id: pyannote/brouhaha
   name: Brouhaha
   gives: speech presence, signal-to-noise ratio, and room clarity, frame by frame

@@ -14,6 +14,7 @@ from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, val
 from senselab_core.testing.wire_inputs import WIRE_INPUTS
 
 CLOCK_AGNOSTIC = {
+    "audio.convert_voice": "the references are other recordings; only the source's clock is kept",
     "audio.reverberate": "an impulse response is of a room or a device, not of the recording's time",
     "labels.check_rules": "reads each measure's rows alone; its evidence is untimed",
     "signal.activity": "takes one level from the floor track, whose times it does not read",
